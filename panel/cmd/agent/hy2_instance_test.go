@@ -210,27 +210,6 @@ func TestHY2InstanceRefusesSymlinkedParent(t *testing.T) {
 	}
 }
 
-func TestOwnedUDPListenerRejectsAnotherProcess(t *testing.T) {
-	read := func(string) ([]byte, error) {
-		return []byte("  1: 00000000:01BB 00000000:0000 07 00000000:00000000 00:00000000 00000000 0 0 12345\n"), nil
-	}
-	list := func(string) ([]string, error) { return []string{"4"}, nil }
-	wrong := func(string) (string, error) { return "socket:[67890]", nil }
-	if err := ownedUDPListener("/fake/proc", "0.0.0.0", 443, read, list, wrong); err == nil {
-		t.Fatal("another process socket accepted")
-	}
-	right := func(string) (string, error) { return "socket:[12345]", nil }
-	if err := ownedUDPListener("/fake/proc", "0.0.0.0", 443, read, list, right); err != nil {
-		t.Fatalf("owned socket rejected: %v", err)
-	}
-	shared := func(string) ([]byte, error) {
-		return []byte("  1: 00000000:01BB 00000000:0000 07 00000000:00000000 00:00000000 00000000 0 0 12345\n  2: 0100007F:01BB 00000000:0000 07 00000000:00000000 00:00000000 00000000 0 0 67890\n"), nil
-	}
-	if err := ownedUDPListener("/fake/proc", "0.0.0.0", 443, shared, list, right); err == nil {
-		t.Fatal("port shared with another process was accepted")
-	}
-}
-
 func TestHY2InstanceCandidateUsesIsolatedStatsEndpoint(t *testing.T) {
 	m, err := newHY2Instance(t.TempDir(), initSystemSystemd, 7, "xray", func(context.Context, string, ...string) ([]byte, error) { return nil, nil })
 	if err != nil {

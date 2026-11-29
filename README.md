@@ -110,6 +110,8 @@ Panel 页面使用的 HTTPS 与代理节点的 TLS 证书分别管理。
 
 应用失败时先查看服务器详情中的实例和端口跳跃组件结果，再核对证书有效期、域名、UDP 监听端口和 Agent 日志。旧共享服务可用 `journalctl -u vps-panel-sing-box` 查看；逐节点 systemd 服务名为 `vps-panel-hy2-<节点 ID>-<内核>`。OpenRC 环境请查看系统服务日志。
 
+IPv4 监听由 IPv6 双栈 socket 承载时，Agent 通过 Linux socket diagnostic 检查该 socket 的 `IPV6_V6ONLY` 状态；若内核不支持诊断或权限不足，Agent 会拒绝确认监听，避免错误地认定 IPv4 可用。
+
 每个客户端使用独立密码，可复制 `hysteria2://` 链接或显示二维码。个人订阅的 URI/Base64 和 Mihomo 输出支持 Hysteria2；Shadowrocket 完整配置输出目前不支持 Hysteria2，会返回错误。Xray Hysteria2 可记录客户端流量，Sing-box Hysteria2 不提供客户端流量统计；两者均不支持客户端额度，不能用于需要客户端流量计费的订阅套餐。
 
 ### 探针与通知

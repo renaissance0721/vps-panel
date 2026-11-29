@@ -407,7 +407,17 @@ func probeSystemdOwnedUDPListener(ctx context.Context, service serviceManager, a
 			names = append(names, entry.Name())
 		}
 		return names, nil
-	}, os.Readlink); err != nil {
+	}, os.Readlink, func(inode uint64, ip net.IP, port int) (bool, error) {
+		selfNS, err := os.Readlink("/proc/self/ns/net")
+		if err != nil {
+			return false, err
+		}
+		targetNS, err := os.Readlink(filepath.Join(proc, "ns", "net"))
+		if err != nil || selfNS != targetNS {
+			return false, errors.New("Hysteria2 instance network namespace differs from Agent")
+		}
+		return systemUDP6Only(inode, ip, port)
+	}); err != nil {
 		return err
 	}
 	current, err := readPID()
@@ -417,15 +427,19 @@ func probeSystemdOwnedUDPListener(ctx context.Context, service serviceManager, a
 	return nil
 }
 
-func ownedUDPListener(proc, address string, port int, read func(string) ([]byte, error), list func(string) ([]string, error), readlink func(string) (string, error)) error {
-	rows, err := matchingUDPListenerRows(address, port, func(name string) ([]byte, error) { return read(filepath.Join(proc, "net", filepath.Base(name))) })
+func ownedUDPListener(proc, address string, port int, read func(string) ([]byte, error), list func(string) ([]string, error), readlink func(string) (string, error), v6only udp6OnlyLookup) error {
+	allRows, err := readUDPListenerRows(func(name string) ([]byte, error) { return read(filepath.Join(proc, "net", filepath.Base(name))) })
+	if err != nil {
+		return err
+	}
+	rows, err := filterUDPListenerRows(allRows, address, port, v6only)
 	if err != nil {
 		return err
 	}
 	inodes := map[string]bool{}
 	for _, row := range rows {
-		if len(row) > 9 && row[9] != "0" {
-			inodes[row[9]] = true
+		if row.inode != 0 {
+			inodes[strconv.FormatUint(row.inode, 10)] = true
 		}
 	}
 	if len(inodes) == 0 {
@@ -447,25 +461,34 @@ func ownedUDPListener(proc, address string, port int, read func(string) ([]byte,
 			return errors.New("Hysteria2 UDP listener is owned by another process")
 		}
 	}
-	// A second socket with SO_REUSEPORT or a more specific bind can share the
-	// same numeric port. Refuse migration unless every same-family socket is
-	// owned by this instance, rather than accidentally splitting traffic.
-	family := "udp6"
-	if ip := net.ParseIP(address); ip != nil && ip.To4() != nil {
-		family = "udp"
-	}
-	table, err := read(filepath.Join(proc, "net", family))
-	if err != nil {
-		return errors.New("Hysteria2 UDP listener table is unavailable")
-	}
-	for _, line := range strings.Split(string(table), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) <= 9 {
-			continue
-		}
-		_, portText, ok := strings.Cut(fields[1], ":")
-		if ok && strings.EqualFold(portText, fmt.Sprintf("%04X", port)) && fields[9] != "0" && !owned[fields[9]] {
+	// Inspect both families: a dual-stack or SO_REUSEPORT socket may share
+	// traffic even when the configured address uses only one family.
+	for _, row := range allRows {
+		if row.port == port && (row.inode == 0 || !owned[strconv.FormatUint(row.inode, 10)]) {
 			return errors.New("Hysteria2 UDP port is shared with another process")
+		}
+	}
+	// Refuse a result assembled from different socket-table snapshots.
+	latest, err := readUDPListenerRows(func(name string) ([]byte, error) { return read(filepath.Join(proc, "net", filepath.Base(name))) })
+	if err != nil {
+		return err
+	}
+	portRows := func(rows []udpSocketRow) map[string]int {
+		result := make(map[string]int)
+		for _, row := range rows {
+			if row.port == port {
+				result[fmt.Sprintf("%t/%s/%s/%d", row.ipv6, row.address.String(), row.state, row.inode)]++
+			}
+		}
+		return result
+	}
+	before, after := portRows(allRows), portRows(latest)
+	if len(before) != len(after) {
+		return errors.New("Hysteria2 UDP listeners changed during health check")
+	}
+	for key, count := range before {
+		if after[key] != count {
+			return errors.New("Hysteria2 UDP listeners changed during health check")
 		}
 	}
 	return nil

@@ -101,6 +101,9 @@ export function beginDragPreview(event: DragEvent, source: HTMLElement, payload:
     preview.classList.add('drag-preview')
   }
   preview.style.width = `${bounds.width}px`
+  preview.style.height = `${bounds.height}px`
+  preview.style.boxSizing = 'border-box'
+  preview.style.overflow = 'hidden'
   preview.style.top = `${bounds.top}px`
   preview.style.left = `${bounds.left}px`
   document.body.append(preview)

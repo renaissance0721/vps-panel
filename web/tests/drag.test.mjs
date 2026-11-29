@@ -99,6 +99,10 @@ test('原生拖影首帧保留已连接 DOM，dragover 前不滚动，结束后�
   env.event.dataTransfer.setDragImage = image => { dragImage = image }
   beginDragPreview(env.event, env.source, '1')
   assert.equal(dragImage.isConnected, true)
+  assert.equal(dragImage.style.width, '900px')
+  assert.equal(dragImage.style.height, '600px')
+  assert.equal(dragImage.style.boxSizing, 'border-box')
+  assert.equal(dragImage.style.overflow, 'hidden')
   env.tick()
   assert.equal(dragImage.isConnected, true, 'do not detach the native drag image during an active drag')
   assert.equal(dragImage.style.top, '-10000px')

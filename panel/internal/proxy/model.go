@@ -47,6 +47,7 @@ var (
 	ErrInvalidKernel                  = errors.New("kernel does not support the selected protocol")
 	ErrKernelMigrationPending         = errors.New("Hysteria2 kernel migration is pending")
 	ErrKernelMigrationSeparate        = errors.New("Hysteria2 kernel migration must be requested separately")
+	ErrHysteriaSubscriptionMigration  = errors.New("Hysteria2 used by a published subscription node cannot migrate to sing-box")
 	ErrInvalidHysteria2               = errors.New("invalid Hysteria2 settings")
 	ErrInvalidPortHopping             = errors.New("invalid Hysteria2 port hopping range")
 	ErrInvalidShadowsocksMethod       = errors.New("unsupported Shadowsocks method")

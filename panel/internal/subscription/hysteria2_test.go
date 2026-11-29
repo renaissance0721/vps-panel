@@ -162,4 +162,114 @@ func TestHysteria2CannotBeAddedToTrafficAccountedPlans(t *testing.T) {
 	if _, _, err := service.CreatePublishedNode(t.Context(), CreatePublishedNodeInput{Name: "HY2", Mode: NodeModeDirect, TargetProxyID: 77, Enabled: true}); !errors.Is(err, ErrHysteriaPlanUnsupported) {
 		t.Fatalf("published node unexpectedly accepted: %v", err)
 	}
+	if _, err := db.Exec(`INSERT INTO hysteria2_kernel_migrations(proxy_id, source_kernel, target_kernel, requested_version, status) VALUES (77, 'sing-box', 'xray', 1, 'pending')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := service.CreatePublishedNode(t.Context(), CreatePublishedNodeInput{Name: "HY2", Mode: NodeModeDirect, TargetProxyID: 77, Enabled: true}); !errors.Is(err, ErrHysteriaPlanUnsupported) {
+		t.Fatalf("unconfirmed Xray migration unexpectedly accepted: %v", err)
+	}
+}
+
+func TestXrayHysteria2PublishedSubscriptionAndMigrationGuard(t *testing.T) {
+	for _, mode := range []string{NodeModeDirect, NodeModeRelay} {
+		t.Run(mode, func(t *testing.T) {
+			db, service := newSubscriptionTestService(t)
+			insertSubscriptionTestServer(t, db, 1, "Source", "198.51.100.10")
+			insertSubscriptionTestServer(t, db, 2, "Target", "203.0.113.20")
+			if _, err := db.Exec(`INSERT INTO agents (server_id, token_hash, version, implementation, api_version, capabilities_json, registered_at, last_seen_at, created_at, updated_at)
+				VALUES (2, 'agent-token', 'test', 'vps-panel-agent', 1, '["proxy.hysteria2.singbox","proxy.hysteria2.xray","proxy.hysteria2.isolated"]', 1, 1, 1, 1)`); err != nil {
+				t.Fatal(err)
+			}
+			proxies := proxystore.NewService(db)
+			proxy, _, err := proxies.Create(t.Context(), proxystore.CreateInput{ServerID: 2, Name: "HY2", Protocol: proxystore.ProtocolHysteria2, Kernel: proxystore.KernelXray, ListenPort: 443, EntryHostMode: proxystore.EntryHostAuto, ServerName: "tls.example.com", TLSMode: proxystore.TLSModeACME, FirstClientName: "default", Enabled: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			insertSubscriptionTestSubscriber(t, db, 100, "alice")
+			input := CreatePublishedNodeInput{Name: "HY2 Published", Mode: mode, TargetProxyID: proxy.ID, Enabled: true}
+			if mode == NodeModeRelay {
+				source := int64(1)
+				input.SourceServerID = &source
+			}
+			if _, err := db.Exec(`INSERT INTO hysteria2_kernel_migrations (proxy_id, source_kernel, target_kernel, requested_version, status) VALUES (?, 'xray', 'sing-box', 1, 'pending')`, proxy.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := service.CreatePublishedNode(t.Context(), input); !errors.Is(err, ErrHysteriaPlanUnsupported) {
+				t.Fatalf("pending migration accepted: %v", err)
+			}
+			if _, err := db.Exec(`DELETE FROM hysteria2_kernel_migrations WHERE proxy_id = ?`, proxy.ID); err != nil {
+				t.Fatal(err)
+			}
+			node, _, err := service.CreatePublishedNode(t.Context(), input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == NodeModeRelay {
+				if node.RelayID == nil {
+					t.Fatal("relay missing")
+				}
+				var network string
+				if err := db.QueryRow(`SELECT network FROM relays WHERE id = ?`, *node.RelayID).Scan(&network); err != nil || network != "udp" {
+					t.Fatalf("relay network = %q: %v", network, err)
+				}
+				name := "Updated HY2"
+				if _, _, err := service.UpdatePublishedNode(t.Context(), node.ID, UpdatePublishedNodeInput{Name: &name}); err != nil {
+					t.Fatal(err)
+				}
+				if err := db.QueryRow(`SELECT network FROM relays WHERE id = ?`, *node.RelayID).Scan(&network); err != nil || network != "udp" {
+					t.Fatal("relay update changed UDP network")
+				}
+			}
+			plan, err := service.CreatePlan(t.Context(), CreatePlanInput{Name: "Plan", Enabled: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := service.SetPlanNodes(t.Context(), plan.ID, []int64{node.ID}); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := service.UpdateSubscriber(t.Context(), 100, UpdateSubscriberInput{PlanIDSet: true, PlanID: &plan.ID}); err != nil {
+				t.Fatal(err)
+			}
+			var clientID int64
+			if err := db.QueryRow(`SELECT client_id FROM subscriber_clients WHERE user_id = 100 AND proxy_id = ?`, proxy.ID).Scan(&clientID); err != nil {
+				t.Fatal(err)
+			}
+			assertSubscriberClientShape(t, db, clientID, 100, true)
+			for _, report := range []proxystore.ClientTrafficReport{{ClientID: clientID, UplinkBytes: 1000, DownlinkBytes: 2000}, {ClientID: clientID, UplinkBytes: 1100, DownlinkBytes: 2040}} {
+				if _, err := service.RecordClientTraffic(t.Context(), 2, []proxystore.ClientTrafficReport{report}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			assertSubscriberCharge(t, db, clientID, 100, 40, 0, 0)
+			generated, _, err := service.GenerateSubscription(t.Context(), "test-token")
+			if err != nil {
+				t.Fatal(err)
+			}
+			decoded, err := base64.StdEncoding.DecodeString(generated.Body)
+			if err != nil || !strings.HasPrefix(string(decoded), "hysteria2://") || generated.Upload != 100 || generated.Download != 40 {
+				t.Fatalf("subscription export or traffic incorrect: %v", err)
+			}
+			data, _, err := service.GenerateSubscriptionData(t.Context(), "test-token")
+			if err != nil {
+				t.Fatal(err)
+			}
+			mihomo, err := RenderMihomoSubscription(data)
+			if err != nil || !strings.Contains(string(mihomo), "type: hysteria2") {
+				t.Fatalf("Mihomo subscription export failed: %v", err)
+			}
+			target := proxystore.KernelSingbox
+			if _, _, err := proxies.Update(t.Context(), proxy.ID, proxystore.UpdateInput{Kernel: &target}); !errors.Is(err, proxystore.ErrHysteriaSubscriptionMigration) {
+				t.Fatalf("referenced migration allowed: %v", err)
+			}
+			if _, _, err := service.SetPlanNodes(t.Context(), plan.ID, nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := service.DeletePublishedNode(t.Context(), node.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := proxies.Update(t.Context(), proxy.ID, proxystore.UpdateInput{Kernel: &target}); err != nil {
+				t.Fatalf("unreferenced migration rejected: %v", err)
+			}
+		})
+	}
 }

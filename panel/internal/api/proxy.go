@@ -391,6 +391,8 @@ func writeProxyError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "该节点的内核切换正在进行")
 	case errors.Is(err, proxystore.ErrKernelMigrationSeparate):
 		writeError(w, http.StatusConflict, "请先单独切换内核，再修改其他节点设置")
+	case errors.Is(err, proxystore.ErrHysteriaSubscriptionMigration):
+		writeError(w, http.StatusConflict, "该 Hysteria2 节点已被共享订阅发布节点引用，请先移除相关发布节点后再切换回 Sing-box")
 	case errors.Is(err, proxystore.ErrInvalidHysteria2):
 		writeError(w, http.StatusBadRequest, "Hysteria2 设置无效或不支持此客户端流量配置")
 	case errors.Is(err, proxystore.ErrInvalidPortHopping):

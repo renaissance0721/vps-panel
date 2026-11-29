@@ -761,6 +761,28 @@ test('旧 Agent 的诊断不支持错误显示在诊断 Drawer 内', async t => 
   assert.match(detail, /开始诊断/)
 })
 
+test('关闭服务器详情后迟到的诊断失败不会弹出错误', async t => {
+  let respond
+  t.mock.method(globalThis, 'fetch', () => new Promise(resolve => { respond = resolve }))
+  const { model } = serverModel()
+  const server = serverRecord({ status: 'online' })
+  model.viewServer(server)
+  const request = model.openDiagnostics(server)
+  model.serverModalOpen.value = false
+  respond(json({ error: '迟到的诊断错误' }, 500))
+  await request
+  assert.equal(model.diagnosticError.value, '')
+  assert.doesNotMatch(await render('components/server/ServerDetail.vue', model), /迟到的诊断错误/)
+})
+
+test('服务器详情仅渲染存在的 Hy2 组件并区分不支持', async () => {
+  const { model } = serverModel()
+  model.viewServer(serverRecord({ agent_config_components: { version: 1, statuses: { xray: 'success', realm: 'success', hy2_instances: 'unsupported' } } }))
+  const html = await render('components/server/ServerDetail.vue', model)
+  assert.match(html, /Hy2 实例：不支持/)
+  assert.doesNotMatch(html, /Hy2 端口跳跃：/)
+})
+
 test('出站优先级按钮高亮当前设置，归档时禁用', async () => {
   const { model } = serverModel()
   for (const [preference, label] of [['auto', '系统默认'], ['prefer_ipv4', '优先 IPv4'], ['prefer_ipv6', '优先 IPv6']]) {

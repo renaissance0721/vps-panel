@@ -59,6 +59,22 @@ async function render(component, populate, props = {}) {
 }
 const renderAccounts = () => render(Accounts, state => { state.accounts.value = accounts(); state.loading.value = false })
 
+test('发布节点选择器区分 Xray 与不可用的 Sing-box Hy2', async () => {
+  const { state, html } = await render(Subscriptions, value => {
+    value.loading.value = false
+    value.proxies.value = [
+      { id: 1, server_name: 'A', name: 'Sing', protocol: 'hysteria2', kernel: 'sing-box', entry_host: '' },
+      { id: 2, server_name: 'B', name: 'Xray', protocol: 'hysteria2', kernel: 'xray', entry_host: '' },
+      { id: 3, server_name: 'C', name: 'Pending', protocol: 'hysteria2', kernel: 'xray', entry_host: '', kernel_migration: { status: 'pending', target_kernel: 'sing-box' } },
+    ]
+    value.openCreateNode()
+  }, { role: 'admin', currentTab: 'nodes' })
+  assert.equal(state.nodeTargetProxyID.value, 2)
+  assert.match(html, /<option[^>]*disabled[^>]*>A · Sing · Hysteria2 \/ Sing-box（不可用于共享订阅）/)
+  assert.match(html, /B · Xray · Hysteria2 \/ Xray/)
+  assert.match(html, /<option[^>]*disabled[^>]*>C · Pending · Hysteria2/)
+})
+
 test('每个用户包括管理员均有共享拖拽手柄，管理员没有删除按钮', async () => {
   const { html } = await renderAccounts()
   assert.equal((html.match(/aria-label="拖动用户排序"/g) ?? []).length, 3)

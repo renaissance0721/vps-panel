@@ -444,6 +444,9 @@ const orderedPlanNodes = computed(() => {
   return [...selected, ...nodes.value.filter((node) => node.distributable && !selectedIDs.has(node.id))]
 })
 const selectedTargetProxy = computed(() => proxies.value.find((proxy) => proxy.id === nodeTargetProxyID.value))
+function publishedProxySupported(proxy: ProxyRecord) {
+  return proxy.protocol !== 'hysteria2' || (proxy.kernel === 'xray' && !(proxy.kernel_migration?.status === 'pending' && proxy.kernel_migration.target_kernel !== 'xray'))
+}
 const nodeEntryAddressServerID = computed(() => nodeMode.value === 'relay'
   ? nodeSourceServerID.value
   : selectedTargetProxy.value?.server_id ?? null)
@@ -1049,7 +1052,7 @@ function openCreateNode() {
   editingNode.value = null
   nodeName.value = ''
   nodeMode.value = 'direct'
-  nodeTargetProxyID.value = proxies.value[0]?.id ?? null
+  nodeTargetProxyID.value = proxies.value.find(publishedProxySupported)?.id ?? null
   nodeSourceServerID.value = null
   resetNodeEndpointForMode()
   nodeTrafficMultiplier.value = 1
@@ -2085,7 +2088,7 @@ onUnmounted(() => {
     <template v-if="!editingNode">
       <label><span>模式</span><select v-model="nodeMode" class="settings-input" @change="resetNodeEndpointForMode"><option value="direct">单一节点</option><option value="relay">中转 + 落地</option></select></label>
       <label v-if="nodeMode === 'relay'"><span>中转服务器</span><select v-model.number="nodeSourceServerID" class="settings-input" @change="resetExistingEntryAddress"><option :value="null">请选择</option><option v-for="server in relayServers" :key="server.id" :value="server.id">{{ server.name }}</option></select></label>
-      <label><span>落地 Proxy</span><select v-model.number="nodeTargetProxyID" class="settings-input" @change="resetExistingEntryAddress"><option v-for="proxy in proxies" :key="proxy.id" :value="proxy.id">{{ proxy.server_name }} · {{ proxy.name }}</option></select></label>
+      <label><span>落地 Proxy</span><select v-model.number="nodeTargetProxyID" class="settings-input" @change="resetExistingEntryAddress"><option :value="null">请选择</option><option v-for="proxy in proxies" :key="proxy.id" :value="proxy.id" :disabled="!publishedProxySupported(proxy)">{{ proxy.server_name }} · {{ proxy.name }} · {{ proxy.protocol === 'hysteria2' ? `Hysteria2 / ${proxy.kernel === 'xray' ? 'Xray' : 'Sing-box'}${publishedProxySupported(proxy) ? '' : '（不可用于共享订阅）'}` : proxy.protocol === 'vless' ? 'VLESS' : 'Shadowsocks' }}</option></select></label>
     </template>
     <n-alert v-else type="info">创建后不能修改模式、中转服务器或落地 Proxy；如需改变拓扑，请删除后重新创建。</n-alert>
     <fieldset class="relay-mode-field"><legend>入口地址</legend><n-radio-group :value="nodeEntryAddressMode" @update:value="onNodeEntryAddressModeChange"><div class="relay-mode-options">

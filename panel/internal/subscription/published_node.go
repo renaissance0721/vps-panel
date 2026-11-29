@@ -20,6 +20,7 @@ import (
 type proxyTopology struct {
 	id            int64
 	serverID      int64
+	protocol      string
 	entryHostMode string
 	entryHost     string
 }
@@ -95,7 +96,8 @@ func (s *Service) CreatePublishedNodeWithPlans(
 		return PublishedNode{}, nil, nil, fmt.Errorf("begin published node creation: %w", err)
 	}
 	defer tx.Rollback()
-	if _, err := getProxyTopology(ctx, tx, input.TargetProxyID, ErrTargetProxyNotFound); err != nil {
+	target, err := getProxyTopology(ctx, tx, input.TargetProxyID, ErrTargetProxyNotFound)
+	if err != nil {
 		return PublishedNode{}, nil, nil, err
 	}
 	if err := proxystore.RequireAdminCreatedProxy(ctx, tx, input.TargetProxyID); err != nil {
@@ -120,11 +122,15 @@ func (s *Service) CreatePublishedNodeWithPlans(
 		} else {
 			port = *input.EntryPort
 		}
+		network := relay.NetworkTCP
+		if target.protocol == proxystore.ProtocolHysteria2 {
+			network = relay.NetworkUDP
+		}
 		createdRelayID, createdMutation, err := s.relays.CreateTx(ctx, tx, relay.CreateInput{
 			ServerID: *input.SourceServerID, Name: name, ListenAddress: "0.0.0.0", ListenPort: port,
 			EntryHostMode: entryHostMode, EntryHost: entryHost,
 			TargetType: relay.TargetProxy, TargetProxyID: &input.TargetProxyID,
-			Network: relay.NetworkTCP, Enabled: input.Enabled,
+			Network: network, Enabled: input.Enabled,
 		}, now)
 		if err != nil {
 			return PublishedNode{}, nil, nil, err
@@ -716,19 +722,21 @@ func getProxyTopology(ctx context.Context, query interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, id int64, notFound error) (proxyTopology, error) {
 	var value proxyTopology
-	var protocol string
+	var kernel string
+	var pendingNonXray bool
 	err := query.QueryRowContext(ctx,
-		`SELECT proxies.id, proxies.server_id, proxies.entry_host_mode, proxies.entry_host, proxies.protocol
+		`SELECT proxies.id, proxies.server_id, proxies.entry_host_mode, proxies.entry_host, proxies.protocol, proxies.kernel,
+		 EXISTS(SELECT 1 FROM hysteria2_kernel_migrations m WHERE m.proxy_id = proxies.id AND m.status = 'pending' AND m.target_kernel != 'xray')
 		 FROM proxies JOIN servers ON servers.id = proxies.server_id
 		 WHERE proxies.id = ? AND servers.archived_at IS NULL`, id,
-	).Scan(&value.id, &value.serverID, &value.entryHostMode, &value.entryHost, &protocol)
+	).Scan(&value.id, &value.serverID, &value.entryHostMode, &value.entryHost, &value.protocol, &kernel, &pendingNonXray)
 	if errors.Is(err, sql.ErrNoRows) {
 		return proxyTopology{}, notFound
 	}
 	if err != nil {
 		return proxyTopology{}, fmt.Errorf("read published node proxy: %w", err)
 	}
-	if protocol == proxystore.ProtocolHysteria2 {
+	if value.protocol == proxystore.ProtocolHysteria2 && (kernel != proxystore.KernelXray || pendingNonXray) {
 		return proxyTopology{}, ErrHysteriaPlanUnsupported
 	}
 	return value, nil

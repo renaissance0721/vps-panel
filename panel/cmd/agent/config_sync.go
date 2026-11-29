@@ -286,6 +286,9 @@ func newConfigSynchronizer(value config, client *http.Client) *configSynchronize
 				synchronizer.components["hy2_port_hopping"] = "failed"
 				return err
 			}
+			synchronizer.components["singbox"] = "success"
+			synchronizer.components["hy2_instances"] = "success"
+			synchronizer.components["hy2_port_hopping"] = "success"
 			if keepXrayBinary && state.Xray.Purge && !state.Xray.Enabled && len(state.Hysteria2Migrations) == 0 {
 				remaining, err := hy2.instances()
 				if err != nil {
@@ -302,9 +305,6 @@ func newConfigSynchronizer(value config, client *http.Client) *configSynchronize
 					}
 				}
 			}
-			synchronizer.components["singbox"] = "success"
-			synchronizer.components["hy2_instances"] = "success"
-			synchronizer.components["hy2_port_hopping"] = "success"
 			return nil
 		}
 		synchronizer.components, err = applyManagedComponents(ctx, state, xray.apply, realm.apply, chinaFirewall)

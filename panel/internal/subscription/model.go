@@ -35,7 +35,7 @@ var (
 	ErrInvalidNodeName                 = errors.New("published node name must be 1-100 characters")
 	ErrInvalidNodeMode                 = errors.New("published node mode must be direct or relay")
 	ErrTargetProxyNotFound             = errors.New("target proxy not found")
-	ErrHysteriaPlanUnsupported         = errors.New("Hysteria2 cannot be used in traffic-accounted subscription plans")
+	ErrHysteriaPlanUnsupported         = errors.New("Hysteria2 subscription plans require a confirmed Xray kernel")
 	ErrSourceServerNotFound            = errors.New("source server not found")
 	ErrSourceServerRequired            = errors.New("source server is required for relay mode")
 	ErrInvalidNodeUpdate               = errors.New("published node update is empty")

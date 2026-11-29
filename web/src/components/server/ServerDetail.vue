@@ -200,7 +200,7 @@ function diagnosticCheckMeta(check: DiagnosticCheck) {
 
 <template>
 <ErrorDialog v-model:message="serverErrorDetail" />
-<ErrorDialog v-model:message="diagnosticError" />
+<ErrorDialog v-if="serverModalOpen && diagnosticOpen" v-model:message="diagnosticError" />
 <n-modal
           v-if="selectedServer"
           v-model:show="serverModalOpen"
@@ -356,7 +356,7 @@ function diagnosticCheckMeta(check: DiagnosticCheck) {
               <p v-if="selectedServer.agent_config_components?.version === selectedServer.desired_state_version" class="secondary-text">
                 Xray：{{ selectedServer.agent_config_components.statuses.xray === 'success' ? '已应用' : '应用失败' }}；
 				<span v-if="selectedServer.agent_config_components.statuses.singbox">Sing-box：{{ ({ success: '已应用', failed: '应用失败', unknown: '未知' } as Record<string, string>)[selectedServer.agent_config_components.statuses.singbox] || '未知' }}；</span>
-				<span v-for="key in ['hy2_instances', 'hy2_port_hopping']" :key="key" v-show="selectedServer.agent_config_components.statuses[key]">{{ key === 'hy2_instances' ? 'Hy2 实例' : 'Hy2 端口跳跃' }}：{{ ({ success: '已应用', failed: '应用失败', unknown: '未知' } as Record<string, string>)[selectedServer.agent_config_components.statuses[key] || ''] || '未知' }}；</span>
+				<template v-for="key in ['hy2_instances', 'hy2_port_hopping']" :key="key"><span v-if="selectedServer.agent_config_components.statuses[key]">{{ key === 'hy2_instances' ? 'Hy2 实例' : 'Hy2 端口跳跃' }}：{{ ({ success: '已应用', failed: '应用失败', unsupported: '不支持', unknown: '未知' } as Record<string, string>)[selectedServer.agent_config_components.statuses[key] || ''] || '未知' }}；</span></template>
                 Realm：{{ selectedServer.agent_config_components.statuses.realm === 'success' ? '已应用' : '应用失败' }}。
                 <span v-if="selectedServer.agent_config_components.statuses.firewall_environment">
                   防火墙环境：{{ ({ supported: '支持', unsupported: '不支持', unknown: '未知', temporarily_unavailable: '暂时不可用' } as Record<string, string>)[selectedServer.agent_config_components.statuses.firewall_environment] }}。

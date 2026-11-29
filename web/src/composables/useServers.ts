@@ -1067,10 +1067,10 @@ export function useServers(state: Ref<AuthState | null>, users: Ref<AccessUser[]
       const report = await api<DiagnosticReport>(`/api/servers/${server.id}/diagnostics`, {
         method: 'POST',
       })
-      if (request === diagnosticRequest && selectedServer.value?.id === server.id)
+      if (request === diagnosticRequest && serverModalOpen.value && selectedServer.value?.id === server.id)
         diagnosticReport.value = report
     } catch (reason) {
-      if (request !== diagnosticRequest) return
+      if (request !== diagnosticRequest || !serverModalOpen.value || selectedServer.value?.id !== server.id) return
       diagnosticError.value = reason instanceof Error ? reason.message : '服务器诊断失败'
       if (reason instanceof APIError && reason.status === 404) {
         diagnosticOpen.value = false

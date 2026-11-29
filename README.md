@@ -116,7 +116,7 @@ Panel 页面使用的 HTTPS 与代理节点的 TLS 证书分别管理。
 
 IPv4 监听由 IPv6 双栈 socket 承载时，Agent 通过 Linux socket diagnostic 检查该 socket 的 `IPV6_V6ONLY` 状态；若内核不支持诊断或权限不足，Agent 会拒绝确认监听，避免错误地认定 IPv4 可用。
 
-每个客户端使用独立密码，可复制 `hysteria2://` 链接或显示二维码。个人订阅的 URI/Base64 和 Mihomo 输出支持 Hysteria2；Shadowrocket 完整配置输出目前不支持 Hysteria2，会返回错误。Xray Hysteria2 可记录客户端流量，Sing-box Hysteria2 不提供客户端流量统计；两者均不支持客户端额度，不能用于需要客户端流量计费的订阅套餐。
+每个客户端使用独立密码，可复制 `hysteria2://` 链接或显示二维码。URI/Base64 和 Mihomo 订阅输出支持 Hysteria2；Shadowrocket 完整配置输出目前不支持 Hysteria2，会返回错误。Xray Hysteria2 可记录客户端流量，可作为共享订阅的直连或 UDP 中转发布节点；Sing-box Hysteria2 不提供客户端流量统计，不能用于共享订阅发布节点。两者均不支持为普通客户端单独设置流量额度。
 
 ### 探针与通知
 

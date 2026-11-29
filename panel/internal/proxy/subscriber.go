@@ -40,7 +40,7 @@ func (s *Service) CreateSubscriberClientTx(
 	if err != nil {
 		return 0, 0, err
 	}
-	if proxyValue.Protocol == ProtocolHysteria2 {
+	if proxyValue.Protocol == ProtocolHysteria2 && proxyValue.Kernel != KernelXray {
 		return 0, 0, ErrInvalidHysteria2
 	}
 	credential, err := newCredentialForProxy(proxyValue.Protocol, config)

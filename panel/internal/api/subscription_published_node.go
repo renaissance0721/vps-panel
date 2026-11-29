@@ -267,7 +267,7 @@ func writeSubscriptionPublishedNodeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, subscriptionstore.ErrTargetProxyNotFound):
 		writeError(w, http.StatusNotFound, "落地节点不存在或已移除")
 	case errors.Is(err, subscriptionstore.ErrHysteriaPlanUnsupported):
-		writeError(w, http.StatusBadRequest, "Hysteria2 不支持客户端流量统计，不能用于订阅套餐发布节点")
+		writeError(w, http.StatusBadRequest, "仅 Xray 内核的 Hysteria2 支持客户端流量统计并用于订阅套餐发布节点")
 	case errors.Is(err, subscriptionstore.ErrSourceServerNotFound):
 		writeError(w, http.StatusNotFound, "中转服务器不存在或已移除")
 	case errors.Is(err, subscriptionstore.ErrPublishedNodeReferenced):

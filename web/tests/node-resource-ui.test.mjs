@@ -6,7 +6,7 @@ import vue from '@vitejs/plugin-vue'
 import { createSSRApp, nextTick, reactive } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
-let loader, useProxies, ProxyList, ProxyForm, External, Relays
+let loader, useProxies, ProxyList, ProxyForm, External, Relays, ErrorDialog
 const originalFetch = globalThis.fetch
 before(async () => {
   loader = await createServer({
@@ -19,6 +19,7 @@ before(async () => {
   ;({ default: ProxyForm } = await loader.ssrLoadModule('/src/components/proxy/ProxyForm.vue'))
   ;({ default: External } = await loader.ssrLoadModule('/src/components/proxy/ExternalNodeManager.vue'))
   ;({ default: Relays } = await loader.ssrLoadModule('/src/views/RelaysView.vue'))
+  ;({ default: ErrorDialog } = await loader.ssrLoadModule('/src/components/ErrorDialog.vue'))
 })
 after(async () => { globalThis.fetch = originalFetch; await loader?.close() })
 
@@ -101,6 +102,20 @@ async function withState(component, seed, props = {}) {
   try { const html = await renderToString(createSSRApp(component, props)); return { state, html } }
   finally { component.setup = setup }
 }
+
+test('剪贴板不可用时错误弹窗明确提示复制失败', async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} })
+  try {
+    const { state } = await withState(ErrorDialog, () => {}, { message: '错误详情' })
+    await state.copy()
+    assert.equal(state.copyFailed.value, true)
+    assert.equal(state.copied.value, false)
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'navigator', original)
+    else delete globalThis.navigator
+  }
+})
 function mockOrder(resource, initial) {
   const stored = initial.map(row => ({ ...row })), calls = []
   globalThis.fetch = async (url, options) => {
@@ -201,6 +216,26 @@ test('中转列表隐藏目标客户端单元格，详情分享与编辑选择�
   assert.match(html, /<option[^>]*value="8"[^>]*>目标手机 · 正常<\/option>/)
   assert.match(html, /class="relay-client-share"/)
   assert.match(html, /中转 URI/); assert.match(html, />二维码</); assert.match(html, />复制链接</)
+})
+
+test('目标客户端加载失败并关闭错误后，不误显示暂无客户端', async () => {
+  const { state } = await withState(Relays, state => {
+    state.loading.value = false
+    state.formOpen.value = true
+    state.targetType.value = 'proxy'
+    state.targetProxyID.value = 2
+  }, { servers: [] })
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: '读取失败' }), { status: 500 })
+  await state.loadTargetClients(2)
+  assert.equal(state.targetClientsLoaded.value, false)
+  state.targetClientsError.value = ''
+  const { html } = await withState(Relays, current => {
+    current.loading.value = false; current.formOpen.value = true
+    current.targetType.value = 'proxy'; current.targetProxyID.value = 2
+    current.targetClientsLoaded.value = state.targetClientsLoaded.value
+  }, { servers: [] })
+  assert.doesNotMatch(html, /该 Proxy 暂无客户端/)
+  globalThis.fetch = originalFetch
 })
 
 test('外部节点连续分类切换不请求 API，落地分类拖拽后两类顺序分别保持', async () => {

@@ -176,6 +176,7 @@ const targetLandingID = ref<number | null>(null)
 const targetClients = ref<TargetClientOption[]>([])
 const targetClientsLoading = ref(false)
 const targetClientsError = ref('')
+const targetClientsLoaded = ref(false)
 let targetClientsRequest = 0
 const targetHost = ref('')
 const targetPort = ref(443)
@@ -299,6 +300,7 @@ async function loadTargetClients(proxyID: number | null, selectedID: number | nu
   targetClients.value = []
   targetClientID.value = null
   targetClientsError.value = ''
+  targetClientsLoaded.value = false
   if (proxyID === null) {
     targetClientsLoading.value = false
     return
@@ -308,6 +310,7 @@ async function loadTargetClients(proxyID: number | null, selectedID: number | nu
     const response = await api<{ clients: TargetClientOption[] }>(`/api/proxies/${proxyID}/clients`)
     if (request !== targetClientsRequest || targetType.value !== 'proxy') return
     targetClients.value = response.clients
+    targetClientsLoaded.value = true
     if (selectedID !== null && response.clients.some((client) => client.id === selectedID)) {
       targetClientID.value = selectedID
     }
@@ -799,8 +802,8 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
           </label>
           <ErrorDialog v-model:message="targetClientsError" />
           <p v-if="targetClientsLoading">正在加载目标客户端…</p>
-          <n-alert v-else-if="targetProxyID !== null && targetClients.length === 0" type="warning">该 Proxy 暂无客户端，请先在代理节点中创建客户端</n-alert>
-          <p v-else>中转分享链接使用所选客户端的现有凭据；Relay 转发仍允许目标 Proxy 的其他有效凭据连接。</p>
+          <n-alert v-else-if="targetClientsLoaded && targetProxyID !== null && targetClients.length === 0" type="warning">该 Proxy 暂无客户端，请先在代理节点中创建客户端</n-alert>
+          <p v-else-if="targetClientsLoaded">中转分享链接使用所选客户端的现有凭据；Relay 转发仍允许目标 Proxy 的其他有效凭据连接。</p>
         </template>
         <template v-else-if="targetType === 'landing'">
           <label>

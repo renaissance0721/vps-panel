@@ -567,6 +567,15 @@ func (s *Service) Update(ctx context.Context, id int64, input UpdateInput) (Prox
 		return Proxy{}, Mutation{}, ErrKernelMigrationPending
 	}
 	if previous.Kernel != value.Kernel {
+		if value.Protocol == ProtocolHysteria2 && value.Kernel == KernelSingbox {
+			var referenced bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM subscription_published_nodes WHERE target_proxy_id = ?)`, id).Scan(&referenced); err != nil {
+				return Proxy{}, Mutation{}, fmt.Errorf("check Hysteria2 subscription references: %w", err)
+			}
+			if referenced {
+				return Proxy{}, Mutation{}, ErrHysteriaSubscriptionMigration
+			}
+		}
 		comparison := value
 		comparison.Kernel = previous.Kernel
 		if ProxyRuntimeChanged(previous, comparison) || previous.NodeRole != value.NodeRole || !reflect.DeepEqual(previousConfig, config) {

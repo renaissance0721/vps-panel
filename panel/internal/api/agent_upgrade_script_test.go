@@ -101,8 +101,9 @@ func TestUpgradeAgentSandboxDirectoriesPreserveExistingConfigs(t *testing.T) {
 		"/var/lib/vps-panel/acme-singbox", "/etc/vps-panel/acme/sing-box",
 		"/opt/vps-panel/sing-box", "/etc/vps-panel/sing-box",
 		"/opt/vps-panel/xray", "/opt/vps-panel/realm", "/opt/vps-panel/acme",
-		"/etc/vps-panel/xray", "/etc/vps-panel/realm",
+		"/etc/vps-panel/xray", "/etc/vps-panel/realm", "/etc/vps-panel/hy2",
 		"/var/lib/vps-panel/acme", "/var/lib/vps-panel/agent",
+		"/etc/vps-panel", "/etc",
 	} {
 		replacements = append(replacements, path, `"${TEST_ROOT}`+path+`"`)
 	}
@@ -169,6 +170,7 @@ func TestUpgradeAgentSandboxDirectoriesPreserveExistingConfigs(t *testing.T) {
 				{filepath.Join(root, "opt", "vps-panel", "sing-box"), 0o755},
 				{filepath.Join(root, "etc", "vps-panel", "xray"), 0o700},
 				{filepath.Join(root, "etc", "vps-panel", "realm"), 0o700},
+				{filepath.Join(root, "etc", "vps-panel", "hy2"), 0o700},
 				{filepath.Join(root, "etc", "vps-panel", "sing-box"), 0o700},
 				{filepath.Join(root, "etc", "vps-panel", "acme", "sing-box"), 0o700},
 				{filepath.Join(root, "var", "lib", "vps-panel", "acme"), 0o700},

@@ -39,11 +39,30 @@ test('节点列表只在当前版本内核失败时显示服务器配置错误',
   model.proxies.value = [{ ...proxy(1), kernel: 'sing-box', protocol: 'hysteria2' }]
   model.loading.value = false
   const render = () => renderToString(createSSRApp(ProxyList, { model: reactive(model) }))
-  assert.match(await render(), /服务器配置错误：Sing-box installation failed/)
+  assert.match(await render(), /查看报错/)
+  assert.doesNotMatch(await render(), /Sing-box installation failed/)
   server.agent_config_components.version = 3
-  assert.doesNotMatch(await render(), /Sing-box installation failed/)
+  assert.doesNotMatch(await render(), /查看报错/)
   server.agent_config_components = { version: 4, statuses: { singbox: 'success' } }
-  assert.doesNotMatch(await render(), /Sing-box installation failed/)
+  assert.doesNotMatch(await render(), /查看报错/)
+})
+
+test('仅有 Xray Hy2 能力时创建节点选择 Xray，且不回退显示共享 Xray 状态', async () => {
+  const server = reactive({ id: 1, name: 'server', status: 'online', desired_state_version: 4,
+    agent_implementation: 'vps-panel-agent', agent_api_version: 1,
+    agent_capabilities: ['proxy.hysteria2.xray', 'proxy.hysteria2.isolated'],
+    agent_config_components: { version: 4, statuses: { xray: 'success' } } })
+  const model = useProxies({ servers: [server], users: [] })
+  model.openCreateProxy()
+  model.proxyServerName.value = 'reality.example.com'
+  model.proxyProtocol.value = 'hysteria2'
+  assert.equal(model.proxyKernel.value, 'xray')
+  assert.equal(model.proxyServerName.value, '')
+  model.proxies.value = [{ ...proxy(1), kernel: 'xray', protocol: 'hysteria2' }]
+  model.loading.value = false
+  const html = await renderToString(createSSRApp(ProxyList, { model: reactive(model) }))
+  assert.match(html, /应用状态未知/)
+  assert.doesNotMatch(html, /内核配置已应用/)
 })
 
 test('Hysteria2 端口跳跃要求 Agent 能力并校验端口范围', async () => {

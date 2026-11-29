@@ -21,6 +21,20 @@ import (
 	serverstore "github.com/renaissance0721/vps-panel/panel/internal/server"
 )
 
+func TestFilterHY2DiagnosticChecksVisibility(t *testing.T) {
+	visible, hidden := int64(7), int64(8)
+	checks := filterAgentDiagnosticChecks([]diagnostic.Check{
+		{Code: "hy2.service", Label: "server"},
+		{Code: "hy2.service", ResourceID: &visible, Label: "服务"},
+		{Code: "hy2.config", ResourceID: &visible, Label: "配置"},
+		{Code: "hy2.listener", ResourceID: &hidden, Label: "监听"},
+		{Code: "hy2.config", Label: "invalid"},
+	}, map[int64]string{visible: "节点 A"}, nil)
+	if len(checks) != 3 || checks[1].Label != "节点 A · 服务" || checks[2].Label != "节点 A · 配置" {
+		t.Fatalf("unexpected filtered diagnostics: %+v", checks)
+	}
+}
+
 func TestDiagnosticsAPIRejectsOfflineAndUnsupportedAgents(t *testing.T) {
 	db, err := database.Open(t.TempDir())
 	if err != nil {

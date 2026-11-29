@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from '../components/ErrorDialog.vue'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { NAlert, NButton, NInput, NInputNumber, NSelect, NSpin, NSwitch } from 'naive-ui'
 import { api } from '../api/client'
@@ -121,7 +122,7 @@ onUnmounted(() => {
   <section class="mail-page">
     <header class="mail-page-header"><h2>邮件服务</h2><p>配置 SMTP 服务，用于发送面板邮件。</p></header>
   <div class="mail-settings-card">
-    <n-alert v-if="error" type="error" class="mail-alert">{{ error }}</n-alert>
+    <ErrorDialog v-model:message="error" />
     <n-alert v-if="success" type="success" class="mail-alert">{{ success }}</n-alert>
     <n-spin v-if="loading" description="正在加载邮件设置…" />
     <n-button v-else-if="!loaded" @click="load">重新加载</n-button>
@@ -189,7 +190,7 @@ onUnmounted(() => {
           <n-button attr-type="button" :loading="testing" :disabled="testing || saving" @click="sendTest">发送测试邮件</n-button>
         </div>
         <n-alert v-if="testSuccess" type="success">{{ testSuccess }}</n-alert>
-        <n-alert v-if="testError" type="error">{{ testError }}</n-alert>
+        <ErrorDialog v-model:message="testError" />
       </section>
 
       <div class="mail-actions">

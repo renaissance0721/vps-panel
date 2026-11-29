@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import ErrorDialog from '../ErrorDialog.vue'
 import {
   computed,
+  ref,
   toRefs,
 } from 'vue'
 import {
@@ -76,6 +78,7 @@ const props = defineProps<{
     | 'runDiagnostics'
   >
 }>()
+const serverErrorDetail = ref('')
 const {
   selectedServer,
   serverModalOpen,
@@ -176,6 +179,9 @@ function diagnosticCheckTitle(check: DiagnosticCheck) {
     'config.desired_state': 'Desired State 获取',
     'xray.service': 'Xray service',
     'xray.config': 'Xray 当前配置',
+    'hy2.service': 'Hysteria2 服务',
+    'hy2.config': 'Hysteria2 当前配置',
+    'hy2.listener': 'Hysteria2 监听',
     'realm.service': 'Realm service',
     'protocol.end_to_end': 'VLESS / Shadowsocks 协议握手',
     'diagnostic.truncated': '诊断结果限制',
@@ -193,6 +199,8 @@ function diagnosticCheckMeta(check: DiagnosticCheck) {
 </script>
 
 <template>
+<ErrorDialog v-model:message="serverErrorDetail" />
+<ErrorDialog v-model:message="diagnosticError" />
 <n-modal
           v-if="selectedServer"
           v-model:show="serverModalOpen"
@@ -209,8 +217,8 @@ function diagnosticCheckMeta(check: DiagnosticCheck) {
             <n-alert v-if="selectedServer.decommission_status === 'pending'" type="warning" class="form-alert" title="正在删除">
               {{ selectedServer.status === 'offline' ? '等待 Agent 上线清理。' : 'Agent 正在清理 VPS Panel 管理的资源。' }}
             </n-alert>
-            <n-alert v-else-if="selectedServer.decommission_status === 'failed'" type="error" class="form-alert" title="删除失败">
-              <p>{{ selectedServer.decommission_error || '服务器删除清理失败' }}</p>
+            <n-alert v-else-if="selectedServer.decommission_status === 'failed'" type="warning" class="form-alert" title="删除失败">
+              <n-button size="tiny" text @click="serverErrorDetail = selectedServer.decommission_error || '服务器删除清理失败'">查看报错</n-button>
               <p>Agent 将自动重试清理。</p>
             </n-alert>
             <div class="server-detail-grid">
@@ -291,7 +299,7 @@ function diagnosticCheckMeta(check: DiagnosticCheck) {
               <div><dt>Agent API</dt><dd>{{ agentAPILabel(selectedServer.agent_api_version) }}</dd></div>
               <div><dt>Panel 版本</dt><dd>{{ health?.version || 'dev' }}</dd></div>
               <div><dt>升级状态</dt><dd>{{ agentUpgradeStatus(selectedServer) }}</dd></div>
-              <div v-if="selectedServer.agent_upgrade_status === 'failed'"><dt>失败原因</dt><dd>{{ selectedServer.agent_upgrade_error || '升级失败' }}</dd></div>
+              <div v-if="selectedServer.agent_upgrade_status === 'failed'"><dt>失败原因</dt><dd><n-button size="tiny" text @click="serverErrorDetail = selectedServer.agent_upgrade_error || '升级失败'">查看报错</n-button></dd></div>
             </dl>
             <n-alert v-if="selectedServer.agent_version_status === 'agent_newer'" type="warning" class="form-alert">
               当前 Agent {{ selectedServer.agent_version }} 高于 Panel {{ health?.version || 'dev' }}，请先升级 Panel；不支持自动降级 Agent。
@@ -347,7 +355,8 @@ function diagnosticCheckMeta(check: DiagnosticCheck) {
               </dl>
               <p v-if="selectedServer.agent_config_components?.version === selectedServer.desired_state_version" class="secondary-text">
                 Xray：{{ selectedServer.agent_config_components.statuses.xray === 'success' ? '已应用' : '应用失败' }}；
-				<span v-if="selectedServer.agent_config_components.statuses.singbox">Sing-box：{{ selectedServer.agent_config_components.statuses.singbox === 'success' ? '已应用' : '应用失败' }}；</span>
+				<span v-if="selectedServer.agent_config_components.statuses.singbox">Sing-box：{{ ({ success: '已应用', failed: '应用失败', unknown: '未知' } as Record<string, string>)[selectedServer.agent_config_components.statuses.singbox] || '未知' }}；</span>
+				<span v-for="key in ['hy2_instances', 'hy2_port_hopping']" :key="key" v-show="selectedServer.agent_config_components.statuses[key]">{{ key === 'hy2_instances' ? 'Hy2 实例' : 'Hy2 端口跳跃' }}：{{ ({ success: '已应用', failed: '应用失败', unknown: '未知' } as Record<string, string>)[selectedServer.agent_config_components.statuses[key] || ''] || '未知' }}；</span>
                 Realm：{{ selectedServer.agent_config_components.statuses.realm === 'success' ? '已应用' : '应用失败' }}。
                 <span v-if="selectedServer.agent_config_components.statuses.firewall_environment">
                   防火墙环境：{{ ({ supported: '支持', unsupported: '不支持', unknown: '未知', temporarily_unavailable: '暂时不可用' } as Record<string, string>)[selectedServer.agent_config_components.statuses.firewall_environment] }}。
@@ -356,10 +365,10 @@ function diagnosticCheckMeta(check: DiagnosticCheck) {
               <n-alert v-if="chinaInboundState?.key === 'unsupported_enabled'" type="warning" class="form-alert">
                 {{ chinaInboundState.detail }}
               </n-alert>
-              <n-alert v-else-if="chinaInboundState?.key === 'failed'" type="error" class="form-alert">
+              <n-alert v-else-if="chinaInboundState?.key === 'failed'" type="warning" class="form-alert">
                 <strong>配置应用失败</strong>
                 <p>{{ chinaInboundState.detail }}</p>
-                <p v-if="selectedServer.agent_config_sync_error">{{ selectedServer.agent_config_sync_error }}</p>
+                <n-button v-if="selectedServer.agent_config_sync_error" size="tiny" text @click="serverErrorDetail = selectedServer.agent_config_sync_error">查看报错</n-button>
               </n-alert>
               <small class="secondary-text">
                 仅限制中国大陆 IP 访问 VPS Panel 管理的 Proxy 和 Relay 入站端口。支持 IPv4 和 IPv6。数据来源：APNIC。SSH 和其他服务不受影响。
@@ -450,9 +459,6 @@ function diagnosticCheckMeta(check: DiagnosticCheck) {
             <div v-if="diagnosticLoading && !diagnosticReport" class="loading-row">
               <n-spin size="small" /><span>正在诊断...</span>
             </div>
-            <n-alert v-if="diagnosticError" type="error" class="diagnostic-notice">
-              {{ diagnosticError }}
-            </n-alert>
             <n-empty
               v-if="!diagnosticLoading && !diagnosticReport && !diagnosticError"
               description="尚未诊断"

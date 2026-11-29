@@ -29,6 +29,6 @@ test('Proxy 表单按精确 capability 控制协议、安全层和 TLS 模式', 
   assert.match(source, /value="tls" :disabled="!proxyTLSSupported"/)
   assert.match(source, /value="acme" :disabled="!proxyTLSACMESupported"/)
   assert.match(source, /value="manual" :disabled="!proxyTLSManualSupported"/)
-  assert.match(source, /proxyEnabled && !!proxyCapabilityWarning/)
+  assert.match(source, /proxyKernelMigrationPending \|\|[\s\S]*proxyCapabilityWarning/)
   assert.match(source, /当前 Agent 不支持 VLESS \+ TLS（手动证书）/)
 })

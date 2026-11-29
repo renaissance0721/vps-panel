@@ -79,6 +79,7 @@ type xrayManager struct {
 	assets            map[string]managedXrayAsset
 	client            *http.Client
 	runCommand        func(context.Context, string, ...string) ([]byte, error)
+	validateUpgrade   func(context.Context, string) error
 	probeListener     func(context.Context, string, int) error
 	probeUDP          func(string, int) error
 	reconcileFirewall func(context.Context, []firewallRule) error
@@ -451,6 +452,11 @@ func (m *xrayManager) ensureManagedXray(ctx context.Context) error {
 	defer cleanupExtract()
 	if err := m.verifyBinary(ctx, stagedBinary); err != nil {
 		return fmt.Errorf("install managed Xray binary: %w", err)
+	}
+	if m.validateUpgrade != nil {
+		if err := m.validateUpgrade(ctx, stagedBinary); err != nil {
+			return err
+		}
 	}
 	if err := writeFileAtomically(m.markerPath, []byte("managed by vps-panel\n"), 0o644); err != nil {
 		return fmt.Errorf("write managed Xray marker: %w", err)

@@ -328,6 +328,10 @@ func (m *hy2Instance) waitHealthy(ctx context.Context, address string, port int)
 // stopForMigration persists recovery information before releasing the source
 // port. Only previously enabled managed instances can be migration sources.
 func (m *hy2Instance) stopForMigration(ctx context.Context) error {
+	return m.stopForMigrationWithRecovery(ctx, true)
+}
+
+func (m *hy2Instance) stopForMigrationWithRecovery(ctx context.Context, recoverOnError bool) error {
 	if err := m.requireOwned(); err != nil {
 		return err
 	}
@@ -369,6 +373,9 @@ func (m *hy2Instance) stopForMigration(ctx context.Context) error {
 		err = m.service.Stop(ctx)
 	}
 	if err != nil {
+		if !recoverOnError {
+			return err
+		}
 		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
 		return errors.Join(err, m.recover(rollbackCtx))
@@ -477,7 +484,7 @@ func ownedUDPListener(proc, address string, port int, read func(string) ([]byte,
 		result := make(map[string]int)
 		for _, row := range rows {
 			if row.port == port {
-				result[fmt.Sprintf("%t/%s/%s/%d", row.ipv6, row.address.String(), row.state, row.inode)]++
+				result[fmt.Sprintf("%t/%s/%s/%d/%s/%d", row.ipv6, row.address.String(), row.state, row.inode, row.remote, row.remotePort)]++
 			}
 		}
 		return result

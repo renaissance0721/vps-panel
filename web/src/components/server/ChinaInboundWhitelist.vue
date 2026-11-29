@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from '../ErrorDialog.vue'
 import { onUnmounted, ref, watch } from 'vue'
 import { NAlert, NButton, NInput, NPopconfirm } from 'naive-ui'
 import { api } from '../../api/client'
@@ -15,6 +16,7 @@ const address = ref('')
 const remark = ref('')
 const busy = ref(false)
 const loaded = ref(false)
+const loading = ref(false)
 const error = ref('')
 const message = ref('')
 let controller: AbortController | undefined
@@ -57,12 +59,14 @@ async function load(id: number) {
   controller?.abort()
   const request = new AbortController()
   controller = request
-  entries.value = []; loaded.value = false; error.value = ''; message.value = ''; formOpen.value = false
+  entries.value = []; loaded.value = false; loading.value = true; error.value = ''; message.value = ''; formOpen.value = false
   try {
     const response = await api<{ entries: Entry[] }>(`/api/servers/${id}/china-inbound-whitelist`, { signal: request.signal })
     if (!request.signal.aborted) { entries.value = response.entries; loaded.value = true }
   } catch (reason) {
     if (!request.signal.aborted) error.value = reason instanceof Error ? reason.message : '白名单加载失败'
+  } finally {
+    if (!request.signal.aborted) loading.value = false
   }
 }
 watch(() => props.server.id, id => { void load(id) }, { immediate: true })
@@ -103,10 +107,11 @@ function submitEntry() {
   <div class="china-whitelist">
     <div class="section-heading"><strong>IP 白名单</strong><small>{{ entries.length }} 个地址</small></div>
     <p>以下来源 IP 不受中国 IP 入站限制影响，使用目标服务器实际看到的来源地址。仅影响受管 Proxy 和 Relay 端口，不影响 SSH、其他防火墙规则或服务认证。</p>
-    <n-alert v-if="error" type="error">{{ error }} <n-button v-if="!loaded" size="tiny" @click="load(server.id)">重试</n-button></n-alert>
+    <ErrorDialog v-model:message="error" />
     <n-alert v-if="message" type="success">{{ message }}</n-alert>
     <n-alert v-if="server.block_china_inbound && entries.length && !agentDeclaresCapability(server, agentCapabilities.firewallCNWhitelist)" type="warning">当前 Agent 不支持白名单，请升级 Agent；已保存不代表规则已生效。</n-alert>
-    <p v-if="!loaded && !error">正在加载白名单…</p>
+    <p v-if="loading">正在加载白名单…</p>
+    <n-button v-else-if="!loaded" size="tiny" @click="load(server.id)">重试加载</n-button>
     <p v-else-if="loaded && !entries.length">暂无白名单。</p>
     <div v-for="(entry, index) in entries" :key="entry.address" class="china-whitelist-row">
       <div><strong v-if="entry.remark">{{ entry.remark }}</strong><code>{{ entry.address }}</code></div>

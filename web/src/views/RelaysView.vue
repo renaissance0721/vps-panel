@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from '../components/ErrorDialog.vue'
 import {
   onUnmounted,
   computed,
@@ -61,7 +62,7 @@ type ProxyOption = {
   server_id: number
   server_name: string
   name: string
-  protocol: 'vless' | 'shadowsocks'
+  protocol: 'vless' | 'shadowsocks' | 'hysteria2'
   listen_port: number
   entry_address: string
   entry_host_mode: 'auto' | 'manual'
@@ -92,7 +93,7 @@ type RelayRecord = {
   target_server_name?: string
   target_client_name: string
   target_landing_name: string
-  target_landing_protocol: 'vless' | 'shadowsocks' | ''
+  target_landing_protocol: 'vless' | 'shadowsocks' | 'hysteria2' | ''
   target_landing_visibility: 'private' | 'public' | ''
   target_host?: string
   target_port?: number
@@ -112,7 +113,7 @@ type RelayClientShare = {
     effective_enabled: boolean
     status: ClientStatus
   }
-  protocol: 'vless' | 'shadowsocks'
+  protocol: 'vless' | 'shadowsocks' | 'hysteria2'
   uri: string
   network_compatible: boolean
   network_notice?: string
@@ -290,7 +291,7 @@ async function loadProxies() {
 
 async function loadLandings() {
   const response = await api<{ landings: LandingRecord[] }>('/api/landings')
-  landings.value = response.landings
+  landings.value = response.landings.filter(value => value.protocol !== 'socks5')
 }
 
 async function loadTargetClients(proxyID: number | null, selectedID: number | null = null) {
@@ -320,6 +321,8 @@ async function loadTargetClients(proxyID: number | null, selectedID: number | nu
 }
 
 function onTargetProxyChange() {
+  const selected = proxies.value.find(value => value.id === targetProxyID.value)
+  if (selected) network.value = selected.protocol === 'hysteria2' ? 'udp' : selected.protocol === 'vless' ? 'tcp' : 'tcp,udp'
   syncCreateListenPortToTarget()
   void loadTargetClients(targetProxyID.value)
 }
@@ -332,8 +335,9 @@ function onTargetTypeChange() {
     targetLandingID.value = landings.value[0]?.id ?? null
   }
   if (targetType.value === 'landing') onTargetLandingChange()
+  else if (targetType.value === 'proxy') { onTargetProxyChange(); return }
   else syncCreateListenPortToTarget()
-  void loadTargetClients(targetType.value === 'proxy' ? targetProxyID.value : null)
+  void loadTargetClients(null)
 }
 
 function onTargetLandingChange() {
@@ -422,7 +426,8 @@ function openCreate() {
   formMode.value = 'create'
   resetForm()
   if (targetType.value === 'landing') onTargetLandingChange()
-  void loadTargetClients(targetType.value === 'proxy' ? targetProxyID.value : null)
+  else if (targetType.value === 'proxy') onTargetProxyChange()
+  if (targetType.value !== 'proxy') void loadTargetClients(null)
   error.value = ''
   formOpen.value = true
 }
@@ -553,7 +558,7 @@ function showRelayQRCode(client: RelayClientShare) {
   if (!selectedRelay.value || selectedRelay.value.target_type !== 'proxy' || !client.network_compatible) return
   qrURI.value = client.uri
   qrTitle.value = `${selectedRelay.value.name} - ${client.client.name}`
-  qrSubtitle.value = client.protocol === 'vless' ? 'VLESS · 中转' : 'Shadowsocks 2022 · 中转'
+  qrSubtitle.value = client.protocol === 'vless' ? 'VLESS · 中转' : client.protocol === 'hysteria2' ? 'Hysteria2 · 中转' : 'Shadowsocks 2022 · 中转'
   qrOpen.value = true
 }
 
@@ -682,9 +687,7 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
 </script>
 
 <template>
-<n-alert v-if="error" class="page-alert" type="error" closable @close="error = ''">
-    {{ error }}
-  </n-alert>
+<ErrorDialog v-model:message="error" />
 
   <n-card title="中转" :bordered="true">
     <div class="subscription-tabs" role="tablist" aria-label="中转分类">
@@ -742,7 +745,7 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
   <n-modal v-model:show="formOpen" :mask-closable="!submitting">
     <n-card class="relay-form-card" :title="formMode === 'create' ? '新增中转' : '编辑中转'" :bordered="false" closable @close="formOpen = false">
       <form class="relay-form" @submit.prevent="saveRelay">
-        <n-alert v-if="error" type="error">{{ error }}</n-alert>
+
         <label><span>名称</span><n-input v-model:value="name" maxlength="100" /></label>
         <label>
           <span>源服务器</span>
@@ -782,7 +785,7 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
           <span>目标 Proxy</span>
           <select v-model.number="targetProxyID" class="settings-input" @change="onTargetProxyChange">
             <option v-for="proxy in proxies" :key="proxy.id" :value="proxy.id">
-              {{ proxy.name }} · {{ proxy.server_name }} · {{ proxy.entry_address || '入口未检测' }}:{{ proxy.listen_port }} · {{ proxy.protocol === 'vless' ? 'VLESS' : 'Shadowsocks' }}
+              {{ proxy.name }} · {{ proxy.server_name }} · {{ proxy.entry_address || '入口未检测' }}:{{ proxy.listen_port }} · {{ proxy.protocol === 'vless' ? 'VLESS' : proxy.protocol === 'hysteria2' ? 'Hysteria2' : 'Shadowsocks' }}
             </option>
           </select>
         </label>
@@ -794,8 +797,8 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
               <option v-for="client in targetClients" :key="client.id" :value="client.id">{{ client.name }} · {{ clientStatusLabel(client.status) }}</option>
             </select>
           </label>
-          <n-alert v-if="targetClientsError" type="error">{{ targetClientsError }}</n-alert>
-          <p v-else-if="targetClientsLoading">正在加载目标客户端…</p>
+          <ErrorDialog v-model:message="targetClientsError" />
+          <p v-if="targetClientsLoading">正在加载目标客户端…</p>
           <n-alert v-else-if="targetProxyID !== null && targetClients.length === 0" type="warning">该 Proxy 暂无客户端，请先在代理节点中创建客户端</n-alert>
           <p v-else>中转分享链接使用所选客户端的现有凭据；Relay 转发仍允许目标 Proxy 的其他有效凭据连接。</p>
         </template>
@@ -838,11 +841,11 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
       </dl>
       <template v-if="!selectedRelay.subscription_published">
         <h3>{{ selectedRelay.target_type === 'landing' ? '外部节点中转链接' : '目标客户端' }}</h3>
+        <ErrorDialog v-model:message="relayShareError" />
         <n-alert v-if="selectedRelay.target_type === 'manual'" type="info">手动目标不支持自动生成客户端节点链接</n-alert>
         <n-alert v-else-if="selectedRelay.target_type === 'proxy' && selectedRelay.target_client_id === null" type="info">尚未选择目标客户端，请编辑中转后选择</n-alert>
         <n-alert v-else-if="!selectedRelay.entry_address" type="warning">入口地址不可用，请填写手动入口地址或等待源服务器上报对应公网地址</n-alert>
         <n-alert v-else-if="!selectedRelay.target_address_ready" type="warning">{{ selectedRelay.target_unavailable_reason || '中转目标不可用' }}。配置开关保持不变，目标恢复后会重新生成中转配置。</n-alert>
-        <n-alert v-else-if="relayShareError" type="error">{{ relayShareError }}</n-alert>
         <div v-else-if="relayClientsLoading" class="loading-row"><n-spin size="small" /><span>正在加载客户端节点…</span></div>
         <div v-else-if="selectedRelay.target_type === 'landing' && relayLandingShare" class="relay-client-list">
           <div class="relay-client-share">
@@ -862,7 +865,7 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
           <div v-for="client in relayClients" :key="client.client.id" class="relay-client-share">
             <div class="relay-client-heading">
               <strong>{{ client.client.name }}</strong>
-              <span>{{ client.protocol === 'vless' ? 'VLESS' : 'Shadowsocks 2022' }}</span>
+              <span>{{ client.protocol === 'vless' ? 'VLESS' : client.protocol === 'hysteria2' ? 'Hysteria2' : 'Shadowsocks 2022' }}</span>
               <n-tag :type="relayClientStatusTagType(client)" size="small">{{ relayClientStatusLabel(client) }}</n-tag>
             </div>
             <n-alert v-if="client.network_notice" :type="client.network_compatible ? 'warning' : 'error'">{{ client.network_notice }}</n-alert>

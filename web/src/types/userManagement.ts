@@ -8,7 +8,7 @@ export type ManagedUserNode = {
   display_name: string
   server_name: string
   proxy_name: string
-  protocol: 'vless' | 'shadowsocks'
+  protocol: 'vless' | 'shadowsocks' | 'hysteria2'
   client: ClientRecord | null
 }
 

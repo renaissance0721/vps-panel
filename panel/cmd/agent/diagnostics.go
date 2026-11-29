@@ -28,6 +28,7 @@ const (
 type agentDiagnosticRunner struct {
 	xray     *xrayManager
 	realm    *realmManager
+	hy2      *hy2Runtime
 	now      func() time.Time
 	lookupIP func(context.Context, string) ([]net.IPAddr, error)
 	dialTCP  func(context.Context, string) (net.Conn, error)
@@ -45,11 +46,90 @@ func newAgentDiagnosticRunner(xray *xrayManager, realm *realmManager) *agentDiag
 
 func (runner *agentDiagnosticRunner) run(ctx context.Context, state desiredState) []diagnostic.Check {
 	checks := make([]diagnostic.Check, 0, 5+len(state.Xray.Proxies)*2+len(state.Realm.Relays)*4)
-	checks = append(checks, runner.diagnoseXray(ctx, state.Xray)...)
+	shared := state.Xray
+	if runner.hy2 != nil {
+		isolated, err := runner.hy2.needed(ctx, state)
+		if err != nil {
+			checks = append(checks, diagnostic.Check{Code: "hy2.service", Status: diagnostic.StatusFail, Detail: "无法读取 Hysteria2 独立实例状态"})
+		} else if isolated {
+			shared.Proxies = nil
+			for _, proxy := range state.Xray.Proxies {
+				if proxy.Protocol == "hysteria2" {
+					checks = append(checks, runner.diagnoseHY2Instance(ctx, proxy, "xray")...)
+				} else {
+					shared.Proxies = append(shared.Proxies, proxy)
+				}
+			}
+			shared.Enabled = len(shared.Proxies) != 0
+			if state.Singbox != nil {
+				for _, proxy := range state.Singbox.Proxies {
+					checks = append(checks, runner.diagnoseHY2Instance(ctx, proxy, "sing-box")...)
+				}
+			}
+		} else if state.Singbox != nil && state.Singbox.Enabled {
+			for _, proxy := range state.Singbox.Proxies {
+				checks = append(checks, runner.diagnoseLegacyHY2(ctx, proxy)...)
+			}
+		}
+	}
+	checks = append(checks, runner.diagnoseXray(ctx, shared)...)
 	checks = append(checks, runner.diagnoseRealm(ctx, state.Realm)...)
 	checks = append(checks, runner.diagnoseRelayTargets(ctx, state.Realm.Relays)...)
-	checks = append(checks, runner.diagnoseTLS(state.Xray.Proxies)...)
+	checks = append(checks, runner.diagnoseTLS(shared.Proxies)...)
 	return checks
+}
+
+func (runner *agentDiagnosticRunner) diagnoseLegacyHY2(ctx context.Context, proxy desiredProxy) []diagnostic.Check {
+	id := proxy.ID
+	manager := runner.hy2.legacy
+	active, err := manager.service.IsActive(ctx)
+	service := serviceDiagnosticCheck("hy2.service", "Sing-box", active, err)
+	service.ResourceID, service.Label = &id, "Hysteria2 Sing-box 服务"
+	config := diagnostic.Check{Code: "hy2.config", ResourceID: &id, Label: "Hysteria2 Sing-box 配置", Status: diagnostic.StatusFail, Detail: "Sing-box 配置不可用"}
+	marker, markerErr := regularFileExists(manager.markerPath)
+	binary, binaryErr := regularFileExists(manager.binaryPath)
+	file, fileErr := regularFileExists(manager.configPath)
+	if markerErr == nil && binaryErr == nil && fileErr == nil && marker && binary && file {
+		if _, err := manager.runCommand(ctx, manager.binaryPath, "check", "-c", manager.configPath); err == nil {
+			config.Status, config.Detail = diagnostic.StatusPass, "Sing-box 配置语法有效"
+		}
+	}
+	listener := diagnostic.Check{Code: "hy2.listener", ResourceID: &id, Label: "Hysteria2 Sing-box UDP 监听", Protocol: "udp", Endpoint: net.JoinHostPort(proxy.Listen, strconv.Itoa(proxy.Port)), Status: diagnostic.StatusFail, Detail: "Sing-box UDP 监听不可用"}
+	if active && manager.probeUDP != nil && manager.probeUDP(proxy.Listen, proxy.Port) == nil {
+		listener.Status, listener.Detail = diagnostic.StatusPass, "Sing-box UDP 监听存在"
+	}
+	checks := []diagnostic.Check{service, config, listener}
+	checks = append(checks, runner.diagnoseTLSAt([]desiredProxy{proxy}, manager.configPath, "sing-box")...)
+	return checks
+}
+
+func (runner *agentDiagnosticRunner) diagnoseHY2Instance(ctx context.Context, proxy desiredProxy, kernel string) []diagnostic.Check {
+	id := proxy.ID
+	service := diagnostic.Check{Code: "hy2.service", ResourceID: &id, Label: "Hysteria2 " + kernel + " 服务", Status: diagnostic.StatusFail, Detail: "无法读取 Hysteria2 独立实例"}
+	config := diagnostic.Check{Code: "hy2.config", ResourceID: &id, Label: "Hysteria2 " + kernel + " 配置", Status: diagnostic.StatusFail, Detail: "Hysteria2 实例配置不可用"}
+	listener := diagnostic.Check{Code: "hy2.listener", ResourceID: &id, Label: "Hysteria2 " + kernel + " UDP 监听", Protocol: "udp", Endpoint: net.JoinHostPort(proxy.Listen, strconv.Itoa(proxy.Port)), Status: diagnostic.StatusFail, Detail: "Hysteria2 UDP 监听不可用"}
+	instance, err := runner.hy2.instance(id, kernel)
+	if err != nil || instance.requireOwned() != nil {
+		checks := []diagnostic.Check{service, config, listener}
+		return append(checks, runner.diagnoseTLSCertificates([]desiredProxy{proxy}, nil, errors.New("unowned instance"))...)
+	}
+	active, err := instance.isActive(ctx)
+	service = serviceDiagnosticCheck("hy2.service", "Hysteria2", active, err)
+	service.ResourceID, service.Label = &id, "Hysteria2 "+kernel+" 服务"
+	if exists, err := regularFileExists(instance.configPath); err == nil && exists {
+		args := []string{"check", "-c", instance.configPath}
+		if kernel == "xray" {
+			args = []string{"run", "-test", "-config", instance.configPath}
+		}
+		if _, err := instance.runCommand(ctx, instance.binaryPath, args...); err == nil {
+			config.Status, config.Detail = diagnostic.StatusPass, "Hysteria2 实例配置语法有效"
+		}
+	}
+	if active && instance.probeOwned != nil && instance.probeOwned(ctx, instance.service, proxy.Listen, proxy.Port) == nil {
+		listener.Status, listener.Detail = diagnostic.StatusPass, "Hysteria2 UDP 监听归属于该实例"
+	}
+	checks := []diagnostic.Check{service, config, listener}
+	return append(checks, runner.diagnoseTLSAt([]desiredProxy{proxy}, instance.configPath, kernel)...)
 }
 
 func (runner *agentDiagnosticRunner) diagnoseXray(ctx context.Context, state desiredXrayState) []diagnostic.Check {
@@ -227,6 +307,21 @@ func (runner *agentDiagnosticRunner) diagnoseRelayTarget(ctx context.Context, re
 }
 
 func (runner *agentDiagnosticRunner) diagnoseTLS(proxies []desiredProxy) []diagnostic.Check {
+	return runner.diagnoseTLSAt(proxies, runner.xray.configPath, "xray")
+}
+
+func (runner *agentDiagnosticRunner) diagnoseTLSAt(proxies []desiredProxy, path, kernel string) []diagnostic.Check {
+	var certificates map[int64][]byte
+	var err error
+	if kernel == "sing-box" {
+		certificates, err = readCurrentSingboxCertificates(path)
+	} else {
+		certificates, err = readCurrentXrayCertificates(path)
+	}
+	return runner.diagnoseTLSCertificates(proxies, certificates, err)
+}
+
+func (runner *agentDiagnosticRunner) diagnoseTLSCertificates(proxies []desiredProxy, certificates map[int64][]byte, err error) []diagnostic.Check {
 	tlsProxies := make([]desiredProxy, 0)
 	for _, proxy := range proxies {
 		if proxy.Security == "tls" {
@@ -236,7 +331,6 @@ func (runner *agentDiagnosticRunner) diagnoseTLS(proxies []desiredProxy) []diagn
 	if len(tlsProxies) == 0 {
 		return nil
 	}
-	certificates, err := readCurrentXrayCertificates(runner.xray.configPath)
 	checks := make([]diagnostic.Check, 0, len(tlsProxies))
 	for _, proxy := range tlsProxies {
 		id := proxy.ID
@@ -245,13 +339,13 @@ func (runner *agentDiagnosticRunner) diagnoseTLS(proxies []desiredProxy) []diagn
 			Label: proxy.ServerName,
 		}
 		if err != nil {
-			check.Detail = "无法读取当前 Xray TLS 配置"
+			check.Detail = "无法读取当前 TLS 配置"
 			checks = append(checks, check)
 			continue
 		}
 		certificatePEM, exists := certificates[proxy.ID]
 		if !exists {
-			check.Detail = "当前 Xray 配置中未找到 TLS 证书"
+			check.Detail = "当前配置中未找到 TLS 证书"
 			checks = append(checks, check)
 			continue
 		}
@@ -289,6 +383,35 @@ func (runner *agentDiagnosticRunner) diagnoseTLS(proxies []desiredProxy) []diagn
 		checks = append(checks, check)
 	}
 	return checks
+}
+
+func readCurrentSingboxCertificates(configPath string) (map[int64][]byte, error) {
+	value, err := readDiagnosticFile(configPath)
+	if err != nil {
+		return nil, err
+	}
+	var config singboxConfig
+	if err := json.Unmarshal(value, &config); err != nil {
+		return nil, err
+	}
+	result := make(map[int64][]byte)
+	for _, inbound := range config.Inbounds {
+		if !strings.HasPrefix(inbound.Tag, "proxy-") {
+			continue
+		}
+		id, err := strconv.ParseInt(strings.TrimPrefix(inbound.Tag, "proxy-"), 10, 64)
+		if err != nil || id <= 0 {
+			continue
+		}
+		if inbound.TLS.CertificatePath != "" {
+			if certificate, err := readDiagnosticFile(inbound.TLS.CertificatePath); err == nil {
+				result[id] = certificate
+			}
+		} else if len(inbound.TLS.Certificate) != 0 {
+			result[id] = []byte(strings.Join(inbound.TLS.Certificate, "\n") + "\n")
+		}
+	}
+	return result, nil
 }
 
 func serviceDiagnosticCheck(code, name string, active bool, err error) diagnostic.Check {

@@ -34,7 +34,7 @@ func (s *server) listProxyClients(w http.ResponseWriter, r *http.Request, user a
 	response := make([]clientSummaryResponse, 0, len(values))
 	for _, value := range values {
 		response = append(response, toClientSummaryResponse(proxystore.ClientSummary{
-			ID: value.ID, ProxyID: value.ProxyID, Name: value.Name, Protocol: value.Protocol,
+			ID: value.ID, ProxyID: value.ProxyID, Name: value.Name, Protocol: value.Protocol, Kernel: value.Kernel,
 			AssignedUserID: value.AssignedUserID, AssignedUsername: value.AssignedUsername,
 			BillingPeriodMonths: value.BillingPeriodMonths,
 			UserRelayPortStart:  value.UserRelayPortStart, UserRelayPortEnd: value.UserRelayPortEnd,
@@ -295,7 +295,7 @@ func (s *server) getProxyClientShare(w http.ResponseWriter, r *http.Request, use
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"share": clientShareResponse{
 		Client: toClientResponse(value.Client), ProxyName: value.ProxyName, Address: value.Address,
-		Port: value.Port, Protocol: value.Protocol, Method: value.Method, Network: value.Network,
+		Port: value.Port, Hysteria2Ports: value.Hysteria2Ports, Protocol: value.Protocol, Method: value.Method, Network: value.Network,
 		Security: value.Security, ServerName: value.ServerName,
 		Fingerprint: value.Fingerprint, Flow: value.Flow, URI: value.URI,
 	}})

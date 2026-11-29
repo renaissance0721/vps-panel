@@ -29,13 +29,35 @@ func TestMigrationChecksSharedConfigurationWithoutRestartingIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := &testSingboxService{path: unitPath, active: true}
-	match, err := managedConfigurationMatches(t.Context(), configPath, true, []byte("expected"), service)
+	match, err := managedConfigurationMatches(t.Context(), configPath, true, false, []byte("expected"), service)
 	if err != nil || !match || !service.active || service.restarts != 0 {
 		t.Fatalf("matching shared service was changed: %v", err)
 	}
-	match, err = managedConfigurationMatches(t.Context(), configPath, true, []byte("different"), service)
+	match, err = managedConfigurationMatches(t.Context(), configPath, true, false, []byte("different"), service)
 	if err != nil || match || !service.active || service.restarts != 0 {
 		t.Fatalf("changed shared configuration was not detected: %v", err)
+	}
+}
+
+func TestManagedConfigurationPurgeNeverSkipped(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	service := &testSingboxService{path: filepath.Join(dir, "service")}
+	for _, active := range []bool{false, true} {
+		service.active = active
+		for _, exists := range []bool{false, true} {
+			if exists {
+				if err := os.WriteFile(path, []byte("old"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				_ = os.Remove(path)
+			}
+			match, err := managedConfigurationMatches(t.Context(), path, false, true, nil, service)
+			if err != nil || match {
+				t.Fatalf("purge skipped: active=%v config=%v err=%v", active, exists, err)
+			}
+		}
 	}
 }
 

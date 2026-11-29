@@ -823,7 +823,7 @@ func (s *Service) inspectPersonalSource(ctx context.Context, actor PersonalSubsc
 		if displayName == "" {
 			displayName = personalSourceNodeName(value.Name)
 		}
-		endpoint := &proxystore.ShareEndpoint{Address: value.EntryAddress, Port: value.ListenPort}
+		endpoint := &proxystore.ShareEndpoint{Address: value.EntryAddress, Port: value.ListenPort, Relay: true}
 		if !value.Enabled {
 			state.status, state.statusDetail = PersonalNodeSourceDisabled, "Relay 已停用"
 			return state, nil

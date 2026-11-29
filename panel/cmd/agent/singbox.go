@@ -57,6 +57,7 @@ type singboxManager struct {
 	service                                                                 serviceManager
 	client                                                                  *http.Client
 	runCommand                                                              func(context.Context, string, ...string) ([]byte, error)
+	validateUpgrade                                                         func(context.Context, string) error
 	firewall                                                                *proxyFirewall
 	acme                                                                    *acmeManager
 	domains                                                                 []string
@@ -413,6 +414,11 @@ func (m *singboxManager) ensureBinary(ctx context.Context) ([]byte, bool, error)
 	defer os.Remove(staged)
 	if err := m.verifyBinary(ctx, staged); err != nil {
 		return nil, false, err
+	}
+	if m.validateUpgrade != nil {
+		if err := m.validateUpgrade(ctx, staged); err != nil {
+			return nil, false, err
+		}
 	}
 	if !managed {
 		if err := writeFileAtomically(m.markerPath, []byte("managed by vps-panel\n"), 0o644); err != nil {

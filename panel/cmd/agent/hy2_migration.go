@@ -23,6 +23,7 @@ type hy2MigrationJournal struct {
 	Phase            string                               `json:"phase"`
 	RequestedVersion int64                                `json:"requested_version"`
 	FinalTraffic     []agentcontrol.Hysteria2FinalTraffic `json:"final_traffic,omitempty"`
+	SourceRestarted  bool                                 `json:"source_restarted,omitempty"`
 }
 
 type hy2Migration struct {
@@ -37,6 +38,7 @@ type hy2Migration struct {
 	verifyTarget    func(context.Context, *hy2Instance, desiredProxy) error
 	snapshotTraffic func(context.Context, *hy2Instance) ([]agentcontrol.Hysteria2FinalTraffic, error)
 	finalTraffic    []agentcontrol.Hysteria2FinalTraffic
+	sourceRestarted bool
 }
 
 func (m *hy2Migration) validate() error {
@@ -48,7 +50,7 @@ func (m *hy2Migration) validate() error {
 }
 
 func (m *hy2Migration) save(phase string) error {
-	journal := hy2MigrationJournal{Version: 1, ID: m.source.id, Source: m.source.kernel, Target: m.target.kernel, Phase: phase, RequestedVersion: m.requestedVersion, FinalTraffic: m.finalTraffic}
+	journal := hy2MigrationJournal{Version: 1, ID: m.source.id, Source: m.source.kernel, Target: m.target.kernel, Phase: phase, RequestedVersion: m.requestedVersion, FinalTraffic: m.finalTraffic, SourceRestarted: m.sourceRestarted}
 	encoded, err := json.Marshal(journal)
 	if err != nil {
 		return err
@@ -67,10 +69,11 @@ func (m *hy2Migration) read() (*hy2MigrationJournal, error) {
 	var journal hy2MigrationJournal
 	if json.Unmarshal(data, &journal) != nil || journal.Version != 1 || journal.ID != m.source.id ||
 		journal.Source != m.source.kernel || journal.Target != m.target.kernel || journal.RequestedVersion != m.requestedVersion ||
-		(journal.Phase != "rollback" && journal.Phase != "switched") {
+		(journal.Phase != "rollback" && journal.Phase != "rolled_back" && journal.Phase != "switched") {
 		return nil, errors.New("invalid Hysteria2 migration journal")
 	}
 	m.finalTraffic = append([]agentcontrol.Hysteria2FinalTraffic(nil), journal.FinalTraffic...)
+	m.sourceRestarted = journal.SourceRestarted
 	return &journal, nil
 }
 
@@ -108,7 +111,7 @@ func (m *hy2Migration) start(ctx context.Context, proxy desiredProxy, statsAddre
 	if err := m.save("rollback"); err != nil {
 		return err
 	}
-	if err := m.source.stopForMigration(ctx); err != nil {
+	if err := m.source.stopForMigrationWithRecovery(ctx, false); err != nil {
 		return m.rollbackAfterError(ctx, err)
 	}
 	if err := m.target.apply(ctx, proxy, statsAddress); err != nil {
@@ -202,6 +205,9 @@ func (m *hy2Migration) recover(ctx context.Context) (bool, error) {
 	if journal.Phase == "rollback" {
 		return false, m.rollback(ctx)
 	}
+	if journal.Phase == "rolled_back" {
+		return false, nil
+	}
 	sourceActive, err := m.source.isActive(ctx)
 	if err != nil || sourceActive {
 		return false, errors.New("Hysteria2 source state does not match completed migration")
@@ -254,11 +260,22 @@ func (m *hy2Migration) rollback(ctx context.Context) error {
 		return err
 	}
 	if sourceJournal {
+		if m.source.kernel == "xray" {
+			// Persist the counter reset intent before restoring the process.
+			m.sourceRestarted = true
+			if err := m.save("rollback"); err != nil {
+				return err
+			}
+		}
 		if err := m.source.recover(ctx); err != nil {
 			return fmt.Errorf("restore Hysteria2 source: %w", err)
 		}
 	}
-	return m.removeJournal()
+	if m.source.kernel == "xray" && m.source.restored {
+		m.sourceRestarted = true
+	}
+	// Keep the original traffic snapshot until the Panel acknowledges failure.
+	return m.save("rolled_back")
 }
 
 // acknowledge must only be called after the Panel records this migration's

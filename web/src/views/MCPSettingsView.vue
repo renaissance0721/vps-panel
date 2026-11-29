@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from '../components/ErrorDialog.vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NInput, NModal, NPopconfirm, NSelect, NSwitch } from 'naive-ui'
 import { api } from '../api/client'
@@ -109,7 +110,7 @@ onUnmounted(() => { secret.value = ''; controller.abort() })
 <template>
   <div class="mcp-page">
     <header class="mcp-page-header"><h2>AI / MCP 集成</h2><p>连接 AI 客户端，安全地访问和管理 VPS Panel。</p></header>
-    <n-alert v-if="error && !open" type="error" role="alert">{{ error }}</n-alert>
+    <ErrorDialog v-model:message="error" />
     <div v-if="copyStatus && !open" class="mcp-feedback" role="status">{{ copyStatus }}</div>
 
     <section class="mcp-card mcp-status-card" aria-label="MCP 服务状态">
@@ -167,7 +168,7 @@ onUnmounted(() => { secret.value = ''; controller.abort() })
     <n-card class="account-modal-card mcp-result-modal" title="创建 MCP 令牌" :closable="!busy" @close="close">
       <template v-if="secret">
         <n-alert type="warning">令牌仅显示一次，请立即保存。含令牌的 AI 提示词可能被记录在剪贴板、AI 对话历史和工具执行记录中，只建议在受信任的个人环境使用。原始命令也可能留在终端历史中；Cursor JSON 会将令牌保存到配置文件。</n-alert>
-        <n-alert v-if="error" type="error">{{ error }}</n-alert>
+
         <p class="mcp-result-token">{{ secret }}</p>
         <div class="mcp-code"><div class="mcp-code-label">{{ clients.find(client => client.value === creationClient)?.label }} {{ creationClient === 'cursor' ? 'MCP JSON' : creationPlatform === 'windows' ? 'PowerShell 连接命令' : 'Bash 连接命令' }}（含令牌）</div><pre aria-label="含令牌的连接配置">{{ connectionWithToken() }}</pre></div>
         <div class="mcp-modal-actions">
@@ -179,7 +180,7 @@ onUnmounted(() => { secret.value = ''; controller.abort() })
         <p>配置针对创建时选择的客户端<span v-if="creationClient !== 'cursor'">和终端</span>生成。复制提示词后可粘贴到 AI 对话框，助手将在具备必要执行权限时协助配置。</p>
       </template>
       <form v-else class="auth-form" @submit.prevent="create">
-        <n-alert v-if="error" type="error">{{ error }}</n-alert>
+
         <p class="mcp-modal-context">创建后将显示 {{ clients.find(client => client.value === creationClient)?.label }}<template v-if="creationClient !== 'cursor'">（{{ creationPlatform === 'windows' ? 'Windows PowerShell' : 'macOS / Linux Bash' }}）</template> 的连接配置。</p>
         <label><span>令牌名称</span><n-input v-model:value="name" maxlength="100" /></label>
         <label><span>权限</span><n-select v-model:value="tokenScope" :options="[{ label: '只读', value: 'read' }, { label: '读写：直接管理资源', value: 'read_write' }]" /></label>

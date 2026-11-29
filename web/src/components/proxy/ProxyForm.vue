@@ -132,7 +132,7 @@ const {
 		<label v-if="proxyFormMode === 'create'">
 			<span>协议</span>
 			<select v-model="proxyProtocol" class="settings-input" @change="onProxyProtocolChange">
-				<option value="vless" :disabled="!proxyVLESSSupported">VLESS</option><option value="shadowsocks" :disabled="!proxyShadowsocksSupported">Shadowsocks</option><option value="hysteria2" :disabled="!proxyHysteria2Supported">Hysteria2</option>
+				<option value="vless" :disabled="!proxyVLESSSupported">VLESS</option><option value="shadowsocks" :disabled="!proxyShadowsocksSupported">Shadowsocks</option><option value="hysteria2" :disabled="!proxyHysteria2Supported && !proxyHysteria2XraySupported">Hysteria2</option>
 			</select>
 		</label>
 		<div v-else class="fixed-fields"><span>协议：{{ proxyProtocol === 'vless' ? 'VLESS' : proxyProtocol === 'hysteria2' ? 'Hysteria2' : 'Shadowsocks' }}</span></div>
@@ -203,7 +203,7 @@ const {
 			<p>客户端凭据由系统安全生成。</p>
 			<div v-if="proxyProtocol === 'vless'" class="switch-row"><span>允许 UDP/443 / QUIC</span><n-switch v-model:value="firstClientUDP443" /></div>
         </fieldset>
-        <div class="modal-actions"><n-button @click="proxyFormOpen = false">取消</n-button><n-button type="primary" attr-type="submit" :loading="submitting" :disabled="!proxyRoleOnlyUpdate && proxyEnabled && !!proxyCapabilityWarning">保存</n-button></div>
+        <div class="modal-actions"><n-button @click="proxyFormOpen = false">取消</n-button><n-button type="primary" attr-type="submit" :loading="submitting" :disabled="proxyKernelMigrationPending || (!proxyRoleOnlyUpdate && (proxyFormMode === 'create' || proxyEnabled || proxyKernelChange || proxyPortHoppingEnabled) && !!proxyCapabilityWarning)">保存</n-button></div>
       </form>
     </n-card>
   </n-modal>

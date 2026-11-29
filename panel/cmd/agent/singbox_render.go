@@ -8,7 +8,6 @@ import (
 	"net"
 	"path/filepath"
 	"sort"
-	"strings"
 	"time"
 )
 
@@ -76,8 +75,8 @@ func renderManagedSingboxConfig(proxies []desiredProxy) ([]byte, error) {
 			if err != nil || leaf.VerifyHostname(p.ServerName) != nil || time.Now().Before(leaf.NotBefore) || !time.Now().Before(leaf.NotAfter) {
 				return nil, errSingboxTLS
 			}
-			inbound.TLS.Certificate = strings.Split(strings.TrimSpace(p.TLS.Certificate), "\n")
-			inbound.TLS.Key = strings.Split(strings.TrimSpace(p.TLS.PrivateKey), "\n")
+			inbound.TLS.Certificate = pemLines(p.TLS.Certificate)
+			inbound.TLS.Key = pemLines(p.TLS.PrivateKey)
 		default:
 			return nil, errUnsupportedManagedConfig
 		}

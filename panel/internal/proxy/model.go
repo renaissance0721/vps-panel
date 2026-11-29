@@ -128,6 +128,7 @@ type PublicConfig struct {
 type ClientSummary struct {
 	ID                  int64
 	Protocol            string
+	Kernel              string
 	ProxyID             int64
 	Name                string
 	AssignedUserID      *int64
@@ -168,6 +169,7 @@ type Client struct {
 	UUID                string
 	Password            string
 	Protocol            string
+	Kernel              string
 	ClientUDP443        bool
 	Enabled             bool
 	ExpiresAt           *time.Time

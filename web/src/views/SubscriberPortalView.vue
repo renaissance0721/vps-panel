@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from '../components/ErrorDialog.vue'
 import { computed, onMounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NModal, NProgress, NSpin, NTag } from 'naive-ui'
 import { api } from '../api/client'
@@ -116,7 +117,7 @@ onMounted(async () => {
       <strong class="app-brand app-brand--portal">夕凪云</strong>
       <AccountMenu :user="props.user" @updated="emit('userUpdated', $event)" @logout="emit('logout')" />
     </header>
-    <n-alert v-if="error" type="error" class="page-alert">{{ error }}</n-alert>
+    <ErrorDialog v-model:message="error" />
     <div v-if="loading" class="loading-row"><n-spin size="small" /><span>正在加载订阅…</span></div>
     <template v-else-if="subscriber">
       <section v-if="!hasPlan" class="subscriber-empty-state">

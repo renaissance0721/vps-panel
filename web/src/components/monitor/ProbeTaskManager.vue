@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from '../ErrorDialog.vue'
 import { computed, onMounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NEmpty, NInput, NInputNumber, NModal, NSelect, NSpin, NSwitch } from 'naive-ui'
 import type { ServerRecord } from '../../types/server'
@@ -45,7 +46,7 @@ onMounted(load)
   <n-modal :show="show" @update:show="emit('update:show', $event)">
     <n-card class="monitor-detail-modal" title="延迟探测" closable @close="emit('update:show', false)">
       <div class="section-heading"><span>每个节点最多 64 个任务</span><n-button :disabled="saving" @click="edit()">+ 新建任务</n-button></div>
-      <n-alert v-if="error" type="error" class="monitor-probe-error">{{ error }}</n-alert>
+      <ErrorDialog v-model:message="error" />
       <n-spin v-if="loading" description="正在加载探测任务…" />
       <n-empty v-else-if="!tasks.length" description="暂无延迟探测任务" />
       <div v-else class="monitor-probe-table-wrapper"><table class="monitor-probe-table">

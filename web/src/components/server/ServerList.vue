@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from '../ErrorDialog.vue'
 import {
   onUnmounted,
   ref,
@@ -57,6 +58,7 @@ const {
 const draggedID = ref<number | null>(null)
 const dropTargetID = ref<number | null>(null)
 const draggedArchived = ref(false)
+const selectedError = ref('')
 
 function startDrag(event: DragEvent, id: number, archived: boolean) {
   if (serverReorderingID.value !== null || !event.dataTransfer) return
@@ -89,6 +91,7 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
 </script>
 
 <template>
+<ErrorDialog v-model:message="selectedError" />
 <n-card v-if="serverListMode === 'active'" :bordered="true">
       <template #header>正常服务器</template>
       <template #header-extra>
@@ -143,6 +146,7 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
                         >
                           应用失败
                         </n-tag>
+                        <n-button v-if="value.agent_config_sync_status === 'failed' && value.agent_config_sync_error" size="tiny" text type="error" @click="selectedError = value.agent_config_sync_error">查看报错</n-button>
                         <n-tag v-if="value.decommission_status === 'pending'" type="warning" size="small">
                           {{ value.status === 'offline' ? '等待 Agent 上线清理' : '正在删除' }}
                         </n-tag>

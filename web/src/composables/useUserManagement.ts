@@ -154,10 +154,12 @@ export function useUserManagement() {
 
   function validateForm() {
     if (!clientName.value.trim()) return '请填写客户端名称'
-    if (parseClientTrafficLimit(trafficLimit.value, trafficLimitUnit.value) === undefined) return '流量额度格式无效'
-    if (trafficResetMode.value === 'weekly' && (trafficResetWeekday.value < 1 || trafficResetWeekday.value > 7)) return '每周重置日期无效'
-    if (trafficResetMode.value === 'monthly' && (trafficResetDay.value < 1 || trafficResetDay.value > 31)) return '每月重置日期必须在 1–31 之间'
-    if (trafficResetMode.value !== 'never' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(trafficResetTime.value)) return '流量重置时间格式无效'
+    if (editingNode.value?.protocol !== 'hysteria2') {
+      if (parseClientTrafficLimit(trafficLimit.value, trafficLimitUnit.value) === undefined) return '流量额度格式无效'
+      if (trafficResetMode.value === 'weekly' && (trafficResetWeekday.value < 1 || trafficResetWeekday.value > 7)) return '每周重置日期无效'
+      if (trafficResetMode.value === 'monthly' && (trafficResetDay.value < 1 || trafficResetDay.value > 31)) return '每月重置日期必须在 1–31 之间'
+      if (trafficResetMode.value !== 'never' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(trafficResetTime.value)) return '流量重置时间格式无效'
+    }
     if (expirationMode.value === 'specified' && !/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/.test(expiresAt.value)) return '请选择有效的到期时间'
     if (!Number.isInteger(userRelayPortCount.value) || userRelayPortCount.value < 0 || userRelayPortCount.value > 5) return '用户中转端口数量必须在 0–5 之间'
     return ''
@@ -176,12 +178,12 @@ export function useUserManagement() {
         name: clientName.value.trim(),
         enabled: clientEnabled.value,
         client_udp443: node.protocol === 'vless' && clientUDP443.value,
-        traffic_limit: trafficLimit.value,
+        ...(node.protocol !== 'hysteria2' ? { traffic_limit: trafficLimit.value,
         limit_unit: trafficLimitUnit.value,
         traffic_reset_mode: trafficResetMode.value,
         traffic_reset_weekday: trafficResetWeekday.value,
         traffic_reset_day: trafficResetDay.value,
-        traffic_reset_time: trafficResetTime.value,
+        traffic_reset_time: trafficResetTime.value } : {}),
         expires_at: expirationMode.value === 'specified' ? expiresAt.value : null,
       }
       if (formMode.value === 'create') {

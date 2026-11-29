@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/renaissance0721/vps-panel/panel/internal/agentcontrol"
+	"github.com/renaissance0721/vps-panel/panel/internal/version"
 )
 
 type hy2RuntimeProbe struct {
@@ -57,7 +59,7 @@ func probeHY2Runtime(ctx context.Context) bool {
 			if exists, err := regularFileExists(xray.binaryPath); err != nil {
 				return err
 			} else if exists {
-				if err := xray.verifyBinary(ctx, xray.binaryPath); err != nil {
+				if err := verifyHY2InstalledVersion(ctx, xray.binaryPath, "xray", xray.runCommand); err != nil {
 					return err
 				}
 			}
@@ -87,13 +89,35 @@ func probeHY2Runtime(ctx context.Context) bool {
 				if !managed {
 					return errSingboxConflict
 				}
-				if err := singbox.verifyBinary(ctx, singbox.binaryPath); err != nil {
+				if err := verifyHY2InstalledVersion(ctx, singbox.binaryPath, "singbox", singbox.runCommand); err != nil {
 					return err
 				}
 			}
 			return nil
 		}}
 	return probe.available(ctx)
+}
+
+func verifyHY2InstalledVersion(ctx context.Context, path, kernel string, run func(context.Context, string, ...string) ([]byte, error)) error {
+	output, err := run(ctx, path, "version")
+	if err != nil {
+		return err
+	}
+	fields := strings.Fields(string(output))
+	var installed, minimum string
+	switch {
+	case kernel == "xray" && len(fields) >= 2 && fields[0] == "Xray":
+		installed, minimum = "v"+strings.TrimPrefix(fields[1], "v"), "v1.0.0"
+	case kernel == "singbox" && len(fields) >= 3 && fields[0] == "sing-box" && fields[1] == "version":
+		installed, minimum = "v"+strings.TrimPrefix(fields[2], "v"), "v1.0.0"
+	default:
+		return errors.New("unrecognized managed kernel version")
+	}
+	comparison, valid := version.Compare(installed, minimum)
+	if !valid || comparison < 0 {
+		return errors.New("managed kernel version is invalid")
+	}
+	return nil
 }
 
 func (p hy2RuntimeProbe) available(ctx context.Context) bool {

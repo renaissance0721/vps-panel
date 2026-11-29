@@ -76,15 +76,21 @@ func (f *proxyFirewall) reconcileRules(ctx context.Context, desiredRules []firew
 	if command, ok := f.activeNFT(ctx); ok {
 		return f.reconcileNFT(ctx, command, desired)
 	}
-	command, err := f.lookPath("iptables")
-	if err != nil {
-		return nil
+	var failures []error
+	for _, binary := range []string{"iptables", "ip6tables"} {
+		command, err := f.lookPath(binary)
+		if err != nil {
+			continue
+		}
+		output, err := f.runCommand(ctx, command, "-S", "INPUT")
+		if err != nil || !iptablesIsActive(string(output)) {
+			continue
+		}
+		if err := f.reconcileIPTables(ctx, command, desired, string(output)); err != nil {
+			failures = append(failures, err)
+		}
 	}
-	output, err := f.runCommand(ctx, command, "-S", "INPUT")
-	if err != nil || !iptablesIsActive(string(output)) {
-		return nil
-	}
-	return f.reconcileIPTables(ctx, command, desired, string(output))
+	return errors.Join(failures...)
 }
 
 func (f *proxyFirewall) purge(ctx context.Context) error {
@@ -116,10 +122,12 @@ func (f *proxyFirewall) purge(ctx context.Context) error {
 			}
 		}
 	}
-	if command, err := f.lookPath("iptables"); err == nil {
-		if output, listErr := f.runCommand(ctx, command, "-S", "INPUT"); listErr == nil {
-			if err := f.reconcileIPTables(ctx, command, desired, string(output)); err != nil {
-				cleanupErrors = append(cleanupErrors, err)
+	for _, binary := range []string{"iptables", "ip6tables"} {
+		if command, err := f.lookPath(binary); err == nil {
+			if output, listErr := f.runCommand(ctx, command, "-S", "INPUT"); listErr == nil {
+				if err := f.reconcileIPTables(ctx, command, desired, string(output)); err != nil {
+					cleanupErrors = append(cleanupErrors, err)
+				}
 			}
 		}
 	}

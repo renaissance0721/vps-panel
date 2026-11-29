@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from '../ErrorDialog.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { NAlert, NButton, NCard, NEmpty, NInput, NModal, NSpin, NTag } from 'naive-ui'
 
@@ -254,6 +255,8 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <ErrorDialog v-model:message="error" />
+  <ErrorDialog v-model:message="detailError" />
   <n-card class="external-node-card" title="外部节点" :bordered="true">
     <template #header-extra>
       <n-button type="primary" @click="openCreate">导入外部节点</n-button>
@@ -262,7 +265,6 @@ onUnmounted(() => {
     <div class="subscription-tabs" role="tablist" aria-label="外部节点用途">
       <n-button v-for="role in (['direct', 'landing'] as const)" :key="role" role="tab" :aria-selected="category === role" :type="category === role ? 'primary' : 'default'" :disabled="reorderingID !== null" @click="category = role">{{ nodeRoleLabel(role) }} {{ landings.filter(value => value.node_role === role).length }}</n-button>
     </div>
-    <n-alert v-if="error" class="external-node-alert" type="error" closable @close="error = ''">{{ error }}</n-alert>
     <div v-if="loading" class="loading-row"><n-spin size="small" /><span>正在加载外部节点…</span></div>
     <n-empty v-else-if="filteredLandings.length === 0" description="当前没有外部节点" />
     <div v-else class="server-table-wrap">
@@ -297,7 +299,6 @@ onUnmounted(() => {
   <n-modal :show="formOpen" :mask-closable="!submitting" @update:show="(show) => !show && closeForm()">
     <n-card class="external-node-form-card" :title="editingID === null ? '导入外部节点' : '编辑外部节点'" :bordered="false" closable @close="closeForm">
       <form class="relay-form" @submit.prevent="saveExternalNode">
-        <n-alert v-if="error" type="error">{{ error }}</n-alert>
         <label>
           <span>{{ editingID === null ? '节点链接' : '替换节点链接（可选）' }}</span>
           <n-input v-model:value="uri" type="textarea" :autosize="{ minRows: 3 }" :placeholder="editingID === null ? 'vless://...、ss://... 或 socks5://用户名:密码@主机:端口' : '留空保持当前节点链接不变'" />
@@ -326,7 +327,6 @@ onUnmounted(() => {
   <n-modal :show="detailOpen" :mask-closable="!detailLoading" @update:show="setDetailOpen">
     <n-card class="external-node-detail-card" title="外部节点详情" :bordered="false" closable @close="setDetailOpen(false)">
       <div v-if="detailLoading" class="loading-row"><n-spin size="small" /><span>正在加载外部节点链接…</span></div>
-      <n-alert v-else-if="detailError" type="error">{{ detailError }}</n-alert>
       <template v-if="selectedShare">
         <dl class="server-details">
           <div><dt>名称</dt><dd>{{ selectedShare.landing.name }}</dd></div>

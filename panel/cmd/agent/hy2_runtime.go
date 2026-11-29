@@ -276,37 +276,8 @@ func snapshotIsolatedXrayTraffic(ctx context.Context, instance *hy2Instance) ([]
 }
 
 func (m *hy2Runtime) prepareDependencies(ctx context.Context, state desiredState, values map[int64]hy2RuntimeProxy) error {
-	needSingbox, needXray := false, false
-	for _, value := range values {
-		needSingbox = needSingbox || value.kernel == "sing-box"
-		needXray = needXray || value.kernel == "xray"
-	}
-	for _, migration := range state.Hysteria2Migrations {
-		needSingbox = needSingbox || migration.TargetKernel == "sing-box"
-		needXray = needXray || migration.TargetKernel == "xray"
-	}
-	// The authenticated loopback check uses the managed sing-box client for
-	// both kernels.
-	needSingbox = needSingbox || needXray
-	if needSingbox {
-		if exists, err := regularFileExists(m.legacy.binaryPath); err != nil {
-			return err
-		} else if exists && m.legacy.verifyBinary(ctx, m.legacy.binaryPath) != nil {
-			return errors.New("installed sing-box version cannot safely be replaced while isolated nodes are running")
-		}
-		if _, _, err := m.legacy.ensureBinary(ctx); err != nil {
-			return err
-		}
-	}
-	if needXray {
-		if exists, err := regularFileExists(m.xray.binaryPath); err != nil {
-			return err
-		} else if exists && m.xray.verifyBinary(ctx, m.xray.binaryPath) != nil {
-			return errors.New("installed Xray version cannot safely be replaced while isolated nodes are running")
-		}
-		if err := m.xray.ensureManagedXray(ctx); err != nil {
-			return err
-		}
+	if err := m.prepareBinaries(ctx, state, values); err != nil {
+		return err
 	}
 	singboxDomains, xrayDomains := map[string]bool{}, map[string]bool{}
 	for _, domain := range m.xray.acmeDomains {
@@ -528,8 +499,25 @@ func (m *hy2Runtime) applyMigrations(ctx context.Context, state desiredState, va
 		report := agentcontrol.Hysteria2MigrationResult{ProxyID: request.ProxyID, RequestedVersion: request.RequestedVersion, Status: "unknown"}
 		value, ok := values[request.ProxyID]
 		if !ok {
+			pending, inspectErr := pathExists(m.migrationPath(request.ProxyID))
+			if inspectErr != nil {
+				failures = append(failures, inspectErr)
+				reports = append(reports, report)
+				continue
+			}
 			err := m.confirmIdleMigration(ctx, request)
-			if err == nil {
+			if err == nil && pending {
+				migration, migrationErr := m.migration(request, refresh)
+				if migrationErr == nil {
+					_, migrationErr = migration.read()
+				}
+				if migrationErr == nil {
+					report.Status, report.FinalTraffic, report.SourceRestarted = "failed", migration.finalTraffic, migration.sourceRestarted
+					failures = append(failures, errors.New("inactive Hysteria2 migration was rolled back"))
+				} else {
+					failures = append(failures, migrationErr)
+				}
+			} else if err == nil {
 				report.Status = "success"
 			} else {
 				failures = append(failures, err)
@@ -557,6 +545,23 @@ func (m *hy2Runtime) applyMigrations(ctx context.Context, state desiredState, va
 		if err == nil {
 			var switched bool
 			switched, err = migration.recover(ctx)
+			if err == nil {
+				journal, readErr := migration.read()
+				if readErr != nil {
+					err = readErr
+				} else if journal != nil && journal.Phase == "rolled_back" {
+					if !m.sourceRestored(ctx, migration) {
+						err = errors.New("Hysteria2 rollback source is not healthy")
+					} else {
+						report.Status = "failed"
+						report.FinalTraffic = migration.finalTraffic
+						report.SourceRestarted = migration.sourceRestarted
+						failures = append(failures, errors.New("Hysteria2 migration was rolled back"))
+						reports = append(reports, report)
+						continue
+					}
+				}
+			}
 			if err == nil {
 				statsAddress := ""
 				if request.TargetKernel == "xray" {
@@ -591,10 +596,15 @@ func (m *hy2Runtime) applyMigrations(ctx context.Context, state desiredState, va
 			report.FinalTraffic = migration.finalTraffic
 		} else {
 			pending, inspectErr := pathExists(m.migrationPath(request.ProxyID))
-			if inspectErr == nil && !pending && migration != nil && m.sourceRestored(ctx, migration) {
+			rolledBack := false
+			if pending && migration != nil {
+				journal, e := migration.read()
+				rolledBack = e == nil && journal != nil && journal.Phase == "rolled_back"
+			}
+			if inspectErr == nil && (!pending || rolledBack) && migration != nil && m.sourceRestored(ctx, migration) {
 				report.Status = "failed"
 				report.FinalTraffic = migration.finalTraffic
-				report.SourceRestarted = migration.source.kernel == "xray" && migration.source.restored
+				report.SourceRestarted = migration.source.kernel == "xray" && (migration.source.restored || migration.sourceRestarted)
 			}
 			failures = append(failures, err)
 		}
@@ -854,9 +864,9 @@ func (m *hy2Runtime) reconcileMigrationJournals(ctx context.Context, state desir
 	if err != nil {
 		return err
 	}
-	pending := make(map[int64]bool, len(state.Hysteria2Migrations))
+	pending := make(map[int64]int64, len(state.Hysteria2Migrations))
 	for _, request := range state.Hysteria2Migrations {
-		pending[request.ProxyID] = true
+		pending[request.ProxyID] = request.RequestedVersion
 	}
 	for _, entry := range entries {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
@@ -866,9 +876,6 @@ func (m *hy2Runtime) reconcileMigrationJournals(ctx context.Context, state desir
 		if err != nil || id <= 0 {
 			return errors.New("invalid Hysteria2 migration journal name")
 		}
-		if pending[id] {
-			continue
-		}
 		data, exists, err := readOptionalFile(filepath.Join(m.migrationDir, entry.Name()))
 		if err != nil || !exists {
 			return errors.New("Hysteria2 migration journal is unavailable")
@@ -877,6 +884,9 @@ func (m *hy2Runtime) reconcileMigrationJournals(ctx context.Context, state desir
 		if json.Unmarshal(data, &journal) != nil || journal.ID != id {
 			return errors.New("invalid Hysteria2 migration journal")
 		}
+		if version, ok := pending[id]; ok && version == journal.RequestedVersion {
+			continue
+		}
 		request := agentcontrol.Hysteria2Migration{ProxyID: id, SourceKernel: journal.Source, TargetKernel: journal.Target, RequestedVersion: journal.RequestedVersion}
 		migration, err := m.migration(request, refresh)
 		if err != nil {
@@ -884,6 +894,43 @@ func (m *hy2Runtime) reconcileMigrationJournals(ctx context.Context, state desir
 		}
 		if journal.Phase == "rollback" {
 			if _, err := migration.recover(ctx); err != nil {
+				return err
+			}
+			journal.Phase = "rolled_back"
+		}
+		if journal.Phase == "rolled_back" {
+			value, active := values[id]
+			if active {
+				if value.kernel != journal.Source || !m.sourceRestored(ctx, migration) {
+					return errors.New("cannot confirm restored Hysteria2 source")
+				}
+			} else {
+				if !state.Hysteria2InventoryComplete {
+					return errors.New("cannot confirm inactive Hysteria2 source")
+				}
+				for _, item := range state.InactiveHysteria2 {
+					if item.ID == id && item.Kernel != journal.Source {
+						return errors.New("inactive Hysteria2 source does not match Panel")
+					}
+				}
+				for _, instance := range []*hy2Instance{migration.source, migration.target} {
+					marker, exists, err := readOptionalFile(instance.markerPath)
+					if err != nil {
+						return err
+					}
+					if !exists {
+						continue
+					}
+					if string(marker) != instance.marker() || instance.requireOwned() != nil {
+						return errHY2InstanceOwnership
+					}
+					running, err := instance.isActive(ctx)
+					if err != nil || running {
+						return errors.New("inactive Hysteria2 instance is not stopped")
+					}
+				}
+			}
+			if err := migration.removeJournal(); err != nil {
 				return err
 			}
 			continue
@@ -1056,13 +1103,13 @@ func (m *hy2Runtime) apply(ctx context.Context, state desiredState, refresh func
 		}
 	}
 	if state.Hysteria2InventoryComplete {
-		inactive := make(map[int64]bool, len(state.InactiveHysteria2))
+		inactive := make(map[int64]string, len(state.InactiveHysteria2))
 		for _, item := range state.InactiveHysteria2 {
-			inactive[item.ID] = true
+			inactive[item.ID] = item.Kernel
 		}
 		for _, instance := range instances {
-			_, active := values[instance.id]
-			if active || inactive[instance.id] {
+			value, active := values[instance.id]
+			if (active && value.kernel == instance.kernel) || inactive[instance.id] == instance.kernel {
 				continue
 			}
 			if err := removeInactiveHY2Instance(ctx, instance); err != nil {

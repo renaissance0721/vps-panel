@@ -84,6 +84,60 @@ func TestXrayDiagnosticsAreReadOnlyAndReportServiceConfigAndListeners(t *testing
 	}
 }
 
+func TestIsolatedHY2DiagnosticsUseOwnUnitAndUDP(t *testing.T) {
+	for _, kernel := range []string{"xray", "sing-box"} {
+		t.Run(kernel, func(t *testing.T) {
+			root := t.TempDir()
+			instance, err := newHY2Instance(root, initSystemSystemd, 7, kernel, func(context.Context, string, ...string) ([]byte, error) { return nil, nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+			service := &diagnosticServiceManager{active: true}
+			instance.service = service
+			instance.probeOwned = func(_ context.Context, _ serviceManager, address string, port int) error {
+				if address != "0.0.0.0" || port != 443 {
+					t.Fatal("unexpected UDP endpoint")
+				}
+				return nil
+			}
+			if err := instance.claim(); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(instance.configPath, []byte(`{}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			runner := &agentDiagnosticRunner{hy2: &hy2Runtime{instance: func(int64, string) (*hy2Instance, error) { return instance, nil }}}
+			checks := runner.diagnoseHY2Instance(t.Context(), desiredProxy{ID: 7, Listen: "0.0.0.0", Port: 443, Protocol: "hysteria2"}, kernel)
+			assertResourceDiagnosticStatus(t, checks, "hy2.service", 7, "", diagnostic.StatusPass)
+			assertResourceDiagnosticStatus(t, checks, "hy2.config", 7, "", diagnostic.StatusPass)
+			assertResourceDiagnosticStatus(t, checks, "hy2.listener", 7, "udp", diagnostic.StatusPass)
+			if service.mutationCalls != 0 {
+				t.Fatal("diagnostics modified the service")
+			}
+		})
+	}
+}
+
+func TestLegacySingboxHY2DiagnosticsAreReadOnly(t *testing.T) {
+	root := t.TempDir()
+	service := &diagnosticServiceManager{active: true}
+	manager := &singboxManager{markerPath: filepath.Join(root, "marker"), binaryPath: filepath.Join(root, "singbox"), configPath: filepath.Join(root, "config"), service: service,
+		runCommand: func(context.Context, string, ...string) ([]byte, error) { return nil, nil }, probeUDP: func(string, int) error { return nil }}
+	for _, path := range []string{manager.markerPath, manager.binaryPath, manager.configPath} {
+		if err := os.WriteFile(path, []byte("file"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runner := &agentDiagnosticRunner{hy2: &hy2Runtime{legacy: manager}}
+	checks := runner.diagnoseLegacyHY2(t.Context(), desiredProxy{ID: 7, Listen: "0.0.0.0", Port: 443})
+	assertResourceDiagnosticStatus(t, checks, "hy2.service", 7, "", diagnostic.StatusPass)
+	assertResourceDiagnosticStatus(t, checks, "hy2.config", 7, "", diagnostic.StatusPass)
+	assertResourceDiagnosticStatus(t, checks, "hy2.listener", 7, "udp", diagnostic.StatusPass)
+	if service.mutationCalls != 0 {
+		t.Fatal("diagnostic modified Sing-box")
+	}
+}
+
 func TestRealmDiagnosticsReportTCPAndUDPListenersWithoutMutation(t *testing.T) {
 	service := &diagnosticServiceManager{active: true}
 	manager := &realmManager{
@@ -185,6 +239,34 @@ func TestTLSDiagnosticsReportValidExpiredAndHostnameMismatch(t *testing.T) {
 	if checks[0].ExpiresAt == nil || checks[0].RemainingDays == nil {
 		t.Fatalf("valid TLS check lacks expiry: %+v", checks[0])
 	}
+}
+
+func TestSingboxHY2TLSDiagnostics(t *testing.T) {
+	now := time.Now().UTC()
+	valid, _ := testACMECertificate(t, "valid.example.com", now.Add(90*24*time.Hour))
+	expired, _ := testACMECertificate(t, "expired.example.com", now.Add(-time.Minute))
+	config := singboxConfig{Inbounds: []singboxInbound{
+		{Tag: "proxy-1", TLS: singboxInboundTLS{Certificate: strings.Split(strings.TrimSpace(string(valid)), "\n")}},
+		{Tag: "proxy-2", TLS: singboxInboundTLS{Certificate: strings.Split(strings.TrimSpace(string(expired)), "\n")}},
+		{Tag: "proxy-3", TLS: singboxInboundTLS{Certificate: strings.Split(strings.TrimSpace(string(valid)), "\n")}},
+	}}
+	data, err := json.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	runner := &agentDiagnosticRunner{now: func() time.Time { return now }}
+	checks := runner.diagnoseTLSAt([]desiredProxy{
+		{ID: 1, Security: "tls", ServerName: "valid.example.com"},
+		{ID: 2, Security: "tls", ServerName: "expired.example.com"},
+		{ID: 3, Security: "tls", ServerName: "wrong.example.com"},
+	}, path, "sing-box")
+	assertResourceDiagnosticStatus(t, checks, "tls.certificate", 1, "", diagnostic.StatusPass)
+	assertResourceDiagnosticStatus(t, checks, "tls.certificate", 2, "", diagnostic.StatusFail)
+	assertResourceDiagnosticStatus(t, checks, "tls.certificate", 3, "", diagnostic.StatusFail)
 }
 
 func testTLSInbound(id int64, certificate []byte) map[string]any {

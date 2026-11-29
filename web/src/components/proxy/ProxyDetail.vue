@@ -7,7 +7,6 @@ import {
   NModal,
   NCard,
   NButton,
-  NAlert,
 } from 'naive-ui'
 import type {
   ProxiesViewState,
@@ -29,7 +28,6 @@ const {
   selectedProxy,
   proxyDetailOpen,
   openEditProxy,
-  error,
   servers,
 } = toRefs(props.model)
 const runtimeComponents = computed(() => {
@@ -46,21 +44,21 @@ function componentStatus(value: string | undefined) {
 <template>
 <n-modal v-if="selectedProxy" v-model:show="proxyDetailOpen">
     <n-card class="proxy-detail-card" title="代理节点详情" :bordered="false" closable @close="proxyDetailOpen = false">
-      <n-alert v-if="error" type="error">{{ error }}</n-alert>
+
       <h3>基础</h3>
       <dl class="server-details">
         <div><dt>节点用途</dt><dd>{{ nodeRoleLabel(selectedProxy.node_role) }}</dd></div>
         <div><dt>名称</dt><dd>{{ selectedProxy.name }}</dd></div><div><dt>服务器</dt><dd>{{ selectedProxy.server_name }}</dd></div>
 		<div><dt>内核</dt><dd>{{ selectedProxy.kernel === 'sing-box' ? 'Sing-box' : 'Xray' }}</dd></div>
         <div><dt>入口模式</dt><dd>{{ selectedProxy.entry_host_mode === 'auto' ? '自动检测' : '手动输入' }}</dd></div><div><dt>入口地址</dt><dd>{{ selectedProxy.entry_address || '未检测' }}</dd></div>
-        <div><dt>监听地址</dt><dd>0.0.0.0:{{ selectedProxy.listen_port }}</dd></div><div><dt>配置状态</dt><dd>{{ selectedProxy.enabled ? '启用' : '禁用' }}</dd></div>
+        <div><dt>监听地址</dt><dd>{{ selectedProxy.listen_family === 'ipv6' ? '[::]' : '0.0.0.0' }}:{{ selectedProxy.listen_port }}</dd></div><div><dt>配置状态</dt><dd>{{ selectedProxy.enabled ? '启用' : '禁用' }}</dd></div>
         <div><dt>当前可用情况</dt><dd title="当前连接与地址信息，不代表连通性探测结果">{{ proxyResourceAvailability(selectedProxy, servers.find(server => server.id === selectedProxy?.server_id)).label }}</dd></div>
       </dl>
       <h3>协议</h3>
 		<dl v-if="selectedProxy.protocol === 'vless'" class="server-details"><div><dt>协议</dt><dd>VLESS</dd></div><div><dt>传输</dt><dd>TCP</dd></div><div><dt>流控</dt><dd>XTLS Vision</dd></div><div><dt>安全层</dt><dd>{{ selectedProxy.config.security === 'tls' ? 'TLS' : 'REALITY' }}</dd></div></dl>
-		<dl v-else-if="selectedProxy.protocol === 'hysteria2'" class="server-details"><div><dt>协议</dt><dd>Hysteria2</dd></div><div><dt>网络</dt><dd>UDP</dd></div><div><dt>SNI</dt><dd>{{ selectedProxy.config.server_name }}</dd></div><div><dt>混淆</dt><dd>{{ selectedProxy.config.obfs_enabled ? 'Salamander' : '关闭' }}</dd></div></dl>
-		<dl v-if="selectedProxy.protocol === 'hysteria2'" class="server-details"><div><dt>基础监听端口</dt><dd>{{ selectedProxy.listen_port }}/UDP</dd></div><div><dt>端口跳跃</dt><dd>{{ selectedProxy.config.port_hopping_enabled ? `${selectedProxy.config.port_hopping_start}–${selectedProxy.config.port_hopping_end}/UDP` : '关闭' }}</dd></div><div><dt>{{ selectedProxy.kernel === 'xray' ? 'Xray' : 'Sing-box' }} 配置状态</dt><dd>{{ componentStatus(runtimeComponents?.hy2_instances ?? (selectedProxy.kernel === 'xray' ? runtimeComponents?.xray : runtimeComponents?.singbox)) }}</dd></div><div v-if="selectedProxy.kernel_migration?.status === 'pending'"><dt>内核切换</dt><dd>正在切换到 {{ selectedProxy.kernel_migration.target_kernel }}</dd></div><div v-else-if="selectedProxy.kernel_migration?.status === 'failed'"><dt>内核切换</dt><dd>切换失败，保留原内核</dd></div><div v-if="selectedProxy.config.port_hopping_enabled"><dt>端口跳跃规则状态</dt><dd>{{ componentStatus(runtimeComponents?.hy2_port_hopping) }}</dd></div></dl>
-		<dl v-else class="server-details"><div><dt>协议</dt><dd>Shadowsocks</dd></div><div><dt>加密方法</dt><dd>{{ selectedProxy.config.method }}</dd></div><div><dt>网络</dt><dd>TCP + UDP</dd></div></dl>
+		<dl v-else-if="selectedProxy.protocol === 'hysteria2'" class="server-details"><div><dt>协议</dt><dd>Hysteria2</dd></div><div><dt>网络</dt><dd>UDP</dd></div><div><dt>SNI</dt><dd>{{ selectedProxy.config.server_name }}</dd></div><div><dt>TLS 证书</dt><dd>{{ selectedProxy.config.tls_mode === 'manual' ? '手动证书' : 'ACME 自动证书' }}</dd></div><div><dt>上传带宽</dt><dd>{{ selectedProxy.config.up_mbps || '未设置' }}<template v-if="selectedProxy.config.up_mbps"> Mbps</template></dd></div><div><dt>下载带宽</dt><dd>{{ selectedProxy.config.down_mbps || '未设置' }}<template v-if="selectedProxy.config.down_mbps"> Mbps</template></dd></div><div><dt>混淆</dt><dd>{{ selectedProxy.config.obfs_enabled ? 'Salamander' : '关闭' }}</dd></div></dl>
+		<dl v-if="selectedProxy.protocol === 'hysteria2'" class="server-details"><div><dt>基础监听端口</dt><dd>{{ selectedProxy.listen_port }}/UDP</dd></div><div><dt>端口跳跃</dt><dd>{{ selectedProxy.config.port_hopping_enabled ? `${selectedProxy.config.port_hopping_start}–${selectedProxy.config.port_hopping_end}/UDP` : '关闭' }}</dd></div><div><dt>{{ selectedProxy.kernel === 'xray' ? 'Xray' : 'Sing-box' }} 配置状态</dt><dd>{{ componentStatus(runtimeComponents?.hy2_instances ?? (selectedProxy.kernel === 'sing-box' ? runtimeComponents?.singbox : undefined)) }}</dd></div><div v-if="selectedProxy.kernel_migration?.status === 'pending'"><dt>内核切换</dt><dd>正在切换到 {{ selectedProxy.kernel_migration.target_kernel }}</dd></div><div v-else-if="selectedProxy.kernel_migration?.status === 'failed'"><dt>内核切换</dt><dd>切换失败，保留原内核</dd></div><div v-if="selectedProxy.config.port_hopping_enabled"><dt>端口跳跃规则状态</dt><dd>{{ componentStatus(runtimeComponents?.hy2_port_hopping) }}</dd></div></dl>
+		<dl v-if="selectedProxy.protocol === 'shadowsocks'" class="server-details"><div><dt>协议</dt><dd>Shadowsocks</dd></div><div><dt>加密方法</dt><dd>{{ selectedProxy.config.method }}</dd></div><div><dt>网络</dt><dd>TCP + UDP</dd></div></dl>
 		<h3 v-if="selectedProxy.protocol === 'vless'">{{ selectedProxy.config.security === 'tls' ? 'TLS' : 'REALITY' }}</h3>
 		<dl v-if="selectedProxy.protocol === 'vless'" class="server-details">
         <div><dt>SNI</dt><dd>{{ selectedProxy.config.server_name }}</dd></div>

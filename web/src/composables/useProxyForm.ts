@@ -104,6 +104,7 @@ export function useProxyForm(props: { servers: ServerOption[] }, selectedProxy: 
   const proxyRoleOnlyUpdate = computed(() => proxyFormMode.value === 'edit' && !proxyKernelChange.value && runtimeFields.value === originalRuntimeFields.value)
   const proxyCapabilityWarning = computed(() => {
     if (proxyProtocol.value === 'hysteria2') {
+      if (proxyKernelChange.value && (!proxyHysteria2Supported.value || !proxyHysteria2XraySupported.value)) return '内核切换需要 Agent 同时支持 Sing-box、Xray Hysteria2 和独立实例'
       if (proxyKernel.value === 'xray' ? !proxyHysteria2XraySupported.value : !proxyHysteria2Supported.value) return '当前 Agent 不支持所选 Hysteria2 内核，请先升级 Agent'
       if (proxyPortHoppingEnabled.value && !proxyPortHoppingSupported.value) return '当前 Agent 不支持端口跳跃，请先升级 Agent'
       return ''
@@ -144,10 +145,14 @@ export function useProxyForm(props: { servers: ServerOption[] }, selectedProxy: 
 	    error.value = '当前服务器未检测到 IPv6 地址，已切换为 IPv4'
 	  }
     syncCreateProxyEntryHost()
+    if (proxyFormMode.value === 'create' && proxyProtocol.value === 'hysteria2') proxyKernel.value = proxyHysteria2Supported.value ? 'sing-box' : 'xray'
   }
 
   function onProxyProtocolChange() {
-    if (proxyFormMode.value === 'create') proxyKernel.value = proxyProtocol.value === 'hysteria2' ? 'sing-box' : 'xray'
+    if (proxyFormMode.value === 'create') {
+      proxyKernel.value = proxyProtocol.value === 'hysteria2' && proxyHysteria2Supported.value ? 'sing-box' : 'xray'
+      if (proxyProtocol.value === 'hysteria2' && proxySecurity.value === 'reality') proxyServerName.value = ''
+    }
   }
 
   watch(proxyProtocol, onProxyProtocolChange, { flush: 'sync' })
@@ -248,7 +253,7 @@ export function useProxyForm(props: { servers: ServerOption[] }, selectedProxy: 
 	  error.value = '请先单独切换内核，再修改其他节点设置'
 	  return
 	}
-	if (!proxyRoleOnlyUpdate.value && proxyEnabled.value && proxyCapabilityWarning.value) {
+	if (!proxyRoleOnlyUpdate.value && (proxyFormMode.value === 'create' || proxyEnabled.value || proxyKernelChange.value || proxyPortHoppingEnabled.value) && proxyCapabilityWarning.value) {
 	  error.value = proxyCapabilityWarning.value
 	  return
 	}

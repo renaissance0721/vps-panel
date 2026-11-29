@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from '../ErrorDialog.vue'
 import {
   computed,
   toRefs,
@@ -101,9 +102,7 @@ function statusType(status: ServersViewState['bulkUpgradeItems'][number]['status
         <n-alert type="info" class="agent-bulk-upgrade-notice">
           升级过程中 Agent 会短暂断开并自动重新连接。
         </n-alert>
-        <n-alert v-if="bulkUpgradeError" type="error" class="agent-bulk-upgrade-notice">
-          {{ bulkUpgradeError }}
-        </n-alert>
+        <ErrorDialog v-model:message="bulkUpgradeError" />
         <div class="modal-actions">
           <n-button :disabled="bulkUpgradeStarting" @click="closeBulkAgentUpgrade">取消</n-button>
           <n-button

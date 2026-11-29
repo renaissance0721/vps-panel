@@ -189,7 +189,7 @@ test('套餐保存使用 Modal 独立错误、前端校验和防重复提交', (
   assert.match(managementSource, /流量额度必须是有限且不小于 0 的数字/)
   assert.match(managementSource, /String\(planTrafficGiB\.value \?\? ''\)\.trim\(\)/)
   assert.match(managementSource, /<form class="auth-form" novalidate @submit\.prevent="savePlan">/)
-  assert.match(managementSource, /v-if="planFormError"[\s\S]*\{\{ planFormError \}\}/)
+  assert.match(managementSource, /<ErrorDialog v-model:message="planFormError"/)
   assert.match(managementSource, /:loading="busy" :disabled="busy">保存<\/n-button>/)
   assert.doesNotMatch(managementSource, /planNodeIDs\.value\.length\s*(?:===?|<=?)\s*0/)
 })

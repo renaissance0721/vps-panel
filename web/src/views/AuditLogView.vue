@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from '../components/ErrorDialog.vue'
 import { computed, onMounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NEmpty, NInput } from 'naive-ui'
 import { api } from '../api/client'
@@ -53,7 +54,7 @@ onMounted(() => void load())
 
 <template>
   <n-card title="操作日志" :bordered="true">
-    <n-alert v-if="error" type="error" class="page-alert">{{ error }}</n-alert>
+    <ErrorDialog v-model:message="error" />
     <form class="audit-filters" @submit.prevent="load(true)">
       <label><span>操作</span><n-input v-model:value="action" placeholder="例如 proxy.create" clearable /></label>
       <label><span>账号</span><n-input v-model:value="user" placeholder="精确用户名" clearable /></label>

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -125,6 +126,64 @@ func TestUDPListenerFailsClosedOnMalformedOrMissingTable(t *testing.T) {
 	}
 }
 
+func TestUDPListenerIPv4OnlyKernel(t *testing.T) {
+	read := func(path string) ([]byte, error) {
+		switch path {
+		case "/proc/net/udp":
+			return []byte(udpProcHeader + udpProcRow("00000000", 443, 101, "07")), nil
+		case "/proc/net/udp6", "/proc/net/if_inet6":
+			return nil, os.ErrNotExist
+		default:
+			return nil, errors.New("unexpected path")
+		}
+	}
+	if err := probeUDPListenerTable("0.0.0.0", 443, read, nil); err != nil {
+		t.Fatalf("IPv4-only listener: %v", err)
+	}
+	if err := probeUDPListenerTable("::", 443, read, nil); err == nil {
+		t.Fatal("absent IPv6 listener accepted")
+	}
+	denied := func(path string) ([]byte, error) {
+		if path == "/proc/net/udp6" {
+			return nil, os.ErrPermission
+		}
+		return read(path)
+	}
+	if err := probeUDPListenerTable("0.0.0.0", 443, denied, nil); err == nil {
+		t.Fatal("permission failure accepted")
+	}
+	uncertain := func(path string) ([]byte, error) {
+		if path == "/proc/net/if_inet6" {
+			return []byte("IPv6 exists"), nil
+		}
+		return read(path)
+	}
+	if err := probeUDPListenerTable("0.0.0.0", 443, uncertain, nil); err == nil {
+		t.Fatal("missing IPv6 table on IPv6-enabled kernel accepted")
+	}
+}
+
+func TestHoppingProtectsBoundAndConnectedUDPSockets(t *testing.T) {
+	rules := []hy2HoppingRule{{start: 32768, end: 42767}}
+	connected := func(local, remote string, port, remotePort int, inode uint64) string {
+		return fmt.Sprintf("  123: %s:%04X %s:%04X 01 00000000:00000000 00:00000000 00000000  1000        0 %d 2 0000000000000000 0\n", local, port, remote, remotePort, inode)
+	}
+	for _, tc := range []struct{ name, v4, v6 string }{
+		{"connected DNS or server", connected("0100007F", "08080808", 40000, 53, 21), ""},
+		{"connected IPv6", "", connected("00000000000000000000000001000000", "B80D0120000000000000000001000000", 40001, 443, 22)},
+		{"bound IPv4", udpProcRow("00000000", 40000, 23, "07"), ""},
+		{"bound IPv6", "", udpProcRow("00000000000000000000000000000000", 40001, 24, "07")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := checkHY2HoppingUDPListenersWithRead(rules, udpTestRead(tc.v4, tc.v6)); !errors.Is(err, errHoppingConflict) {
+				t.Fatalf("occupied socket accepted: %v", err)
+			}
+		})
+	}
+	if desiredStateErrorMessage(errHoppingConnected) != errHoppingConnected.Error() {
+		t.Fatal("connected UDP ambiguity was hidden from the Panel")
+	}
+}
 func TestOwnedUDPListenerRejectsChangingSocketTable(t *testing.T) {
 	reads := 0
 	read := func(path string) ([]byte, error) {

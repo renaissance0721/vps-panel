@@ -124,7 +124,7 @@ test('出入站 capability、offline、apply/failure 与只读门禁保留', asy
     [{ block_china_inbound: true, agent_config_sync_status: 'pending' }, '应用中'],
     [{ block_china_inbound: true }, '已生效'],
     [{ block_china_inbound: false }, '已关闭'],
-    [{ block_china_inbound: true, agent_config_sync_status: 'failed', agent_config_sync_error: 'firewall apply failed' }, 'firewall apply failed'],
+    [{ block_china_inbound: true, agent_config_sync_status: 'failed', agent_config_sync_error: 'firewall apply failed' }, '查看报错'],
     [{ block_china_inbound: true, agent_capabilities: [] }, '无法确认'],
   ]) {
     model.selectedServer = server(overrides)

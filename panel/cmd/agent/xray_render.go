@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"path"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -213,7 +214,7 @@ func renderVLESSInbound(proxy desiredProxy) (renderedXrayInbound, error) {
 		Protocol: "vless", Settings: renderedInboundSettings{Decryption: "none", Clients: make([]renderedInboundClient, 0, len(proxy.Clients))},
 		StreamSettings: &renderedXrayStreamSettings{Network: "tcp", Security: proxy.Security},
 	}
-	for _, client := range proxy.Clients {
+	for _, client := range sortedDesiredClients(proxy.Clients) {
 		if !validDesiredUUID(client.UUID) || client.Password != "" || !validClientStatsIdentifier(client.ID, client.StatsID) {
 			return renderedXrayInbound{}, errUnsupportedManagedConfig
 		}
@@ -255,7 +256,7 @@ func renderShadowsocksInbound(proxy desiredProxy) (renderedXrayInbound, bool, er
 		return renderedXrayInbound{}, false, nil
 	}
 	clients := make([]renderedInboundClient, 0, len(proxy.Clients))
-	for _, client := range proxy.Clients {
+	for _, client := range sortedDesiredClients(proxy.Clients) {
 		if client.UUID != "" || !validShadowsocksDesiredKey(client.Password, proxy.Shadowsocks.Method) ||
 			!validClientStatsIdentifier(client.ID, client.StatsID) {
 			return renderedXrayInbound{}, false, errUnsupportedManagedConfig
@@ -282,7 +283,7 @@ func renderXrayHysteriaInbound(proxy desiredProxy) (renderedXrayInbound, error) 
 		return renderedXrayInbound{}, err
 	}
 	inbound := renderedXrayInbound{Tag: "proxy-" + strconv.FormatInt(proxy.ID, 10), Listen: proxy.Listen, Port: proxy.Port, Protocol: "hysteria", Settings: renderedInboundSettings{Version: 2, Clients: make([]renderedInboundClient, 0, len(proxy.Clients))}, StreamSettings: &renderedXrayStreamSettings{Network: "hysteria", Security: "tls", HysteriaSettings: &renderedHysteriaTransport{Version: 2}}}
-	for _, client := range proxy.Clients {
+	for _, client := range sortedDesiredClients(proxy.Clients) {
 		if client.UUID != "" || !validClientStatsIdentifier(client.ID, client.StatsID) {
 			return renderedXrayInbound{}, errUnsupportedManagedConfig
 		}
@@ -406,6 +407,12 @@ func validShortID(value string) bool {
 	}
 	_, err := hex.DecodeString(value)
 	return err == nil
+}
+
+func sortedDesiredClients(values []desiredClient) []desiredClient {
+	clients := append([]desiredClient(nil), values...)
+	sort.Slice(clients, func(i, j int) bool { return clients[i].ID < clients[j].ID })
+	return clients
 }
 
 func pemLines(value string) []string {

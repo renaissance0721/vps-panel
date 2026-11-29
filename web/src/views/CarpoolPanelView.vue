@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from '../components/ErrorDialog.vue'
 import { onMounted, ref } from 'vue'
 import {
   NAlert,
@@ -64,7 +65,7 @@ onMounted(model.load)
       </div>
     </div>
 
-    <n-alert v-if="error" class="page-alert" type="error">{{ error }}</n-alert>
+    <ErrorDialog v-model:message="error" />
     <div v-if="loading" class="loading-row"><n-spin size="small" /><span>正在加载用户信息…</span></div>
     <n-empty v-else-if="users.length === 0" description="暂无拼车用户" />
 
@@ -81,7 +82,7 @@ onMounted(model.load)
           <n-card v-for="node in assignedNodes" :key="node.id" size="small" :bordered="true">
             <template #header><n-tag size="small">{{ node.source_type === 'proxy' ? '直连' : '中转' }}</n-tag> {{ node.display_name }}</template>
             <p v-if="node.source_type === 'relay'" class="secondary-text">{{ node.server_name }} → {{ node.proxy_name }}</p>
-            <template #header-extra><n-tag :type="node.client ? clientStatusTagType(node.client.status) : 'default'" size="small">{{ node.protocol === 'vless' ? 'VLESS' : 'Shadowsocks' }} · {{ node.client ? clientStatusLabel(node.client.status) : '未知' }}</n-tag></template>
+            <template #header-extra><n-tag :type="node.client ? clientStatusTagType(node.client.status) : 'default'" size="small">{{ node.protocol === 'vless' ? 'VLESS' : node.protocol === 'hysteria2' ? 'Hysteria2' : 'Shadowsocks' }} · {{ node.client ? clientStatusLabel(node.client.status) : '未知' }}</n-tag></template>
             <template v-if="node.client">
               <div class="user-management-status">
                 <span>{{ node.client.name }}</span>
@@ -139,11 +140,13 @@ onMounted(model.load)
           <div v-else class="fixed-fields"><span>{{ editingNode?.server_name }}</span><span>{{ editingNode?.proxy_name }}</span><span>{{ editingNode?.protocol }}</span></div>
           <n-alert v-if="formMode === 'create' && editingNode?.client" type="info">此节点将复用已有客户端及其流量、到期和端口设置；下方设置仅在创建新客户端时生效。</n-alert>
           <label><span>客户端名称</span><n-input v-model:value="clientName" /></label>
+          <template v-if="editingNode?.protocol !== 'hysteria2'">
           <label><span>流量额度（留空为不限）</span><div class="user-management-inline"><n-input v-model:value="trafficLimit" placeholder="例如 100" /><select v-model="trafficLimitUnit" class="settings-input"><option value="G">GiB</option><option value="T">TiB</option></select></div></label>
           <label><span>流量重置</span><select v-model="trafficResetMode" class="settings-input"><option value="never">不重置</option><option value="daily">每日</option><option value="weekly">每周</option><option value="monthly">每月</option></select></label>
           <label v-if="trafficResetMode === 'weekly'"><span>星期（1–7）</span><input v-model.number="trafficResetWeekday" class="settings-input" type="number" min="1" max="7" /></label>
           <label v-if="trafficResetMode === 'monthly'"><span>日期（1–31）</span><input v-model.number="trafficResetDay" class="settings-input" type="number" min="1" max="31" /></label>
           <label v-if="trafficResetMode !== 'never'"><span>重置时间</span><input v-model="trafficResetTime" class="settings-input" type="time" /></label>
+          </template>
           <label><span>到期设置</span><select v-model="expirationMode" class="settings-input"><option value="unlimited">不限</option><option value="specified">指定时间</option></select></label>
           <label v-if="expirationMode === 'specified'"><span>到期时间</span><input v-model="expiresAt" class="settings-input" type="datetime-local" /></label>
           <label><span>付款周期</span><select v-model.number="billingPeriodMonths" class="settings-input"><option :value="0">未设置</option><option :value="1">1 个月</option><option :value="3">3 个月</option><option :value="6">6 个月</option><option :value="12">12 个月</option></select></label>

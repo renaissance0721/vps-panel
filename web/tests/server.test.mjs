@@ -235,14 +235,14 @@ test('Agent 配置同步状态位于正常服务器列表，节点失败时显�
   assert.match(statusTags, /agent_config_sync_status === 'success'[\s\S]*type="success"[\s\S]*已应用/)
   assert.match(statusTags, /agent_config_sync_status === 'pending'[\s\S]*type="warning"[\s\S]*同步中/)
   assert.match(statusTags, /agent_config_sync_status === 'failed'[\s\S]*type="error"[\s\S]*:title="value\.agent_config_sync_error"[\s\S]*应用失败/)
-  assert.equal((statusTags.match(/agent_config_sync_status ===/g) ?? []).length, 3)
+  assert.match(statusTags, /查看报错/)
   assert.doesNotMatch(statusTags, /v-else(?!-if)/)
   assert.doesNotMatch(archivedList, /agent_config_sync_status|agent_config_sync_error|已应用|同步中|应用失败/)
 
   for (const source of [proxyList, relayList, proxyTypes]) {
     assert.doesNotMatch(source, /syncState|agent_config_sync_status/)
   }
-  assert.match(proxyList, /服务器配置错误：\{\{ kernelApplyError\(value\) \}\}/)
+  assert.match(proxyList, /查看报错/)
   assert.doesNotMatch(relayList, /agent_config_sync_error/)
   assert.doesNotMatch(proxyList, />已应用<|>同步中<|>应用失败</)
   assert.doesNotMatch(relayList, />已应用<|>同步中<|>应用失败</)

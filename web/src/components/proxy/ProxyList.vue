@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from '../ErrorDialog.vue'
 import {
   onUnmounted,
   ref,
@@ -61,6 +62,14 @@ const {
 } = toRefs(props.model)
 const draggedID = ref<number | null>(null)
 const dropTargetID = ref<number | null>(null)
+const selectedError = ref('')
+
+function runtimeStatus(value: ProxyRecord, statuses: Record<string, string>) {
+  if (value.protocol === 'hysteria2') {
+    return statuses.hy2_instances ?? (value.kernel === 'sing-box' ? statuses.singbox : undefined)
+  }
+  return statuses.xray
+}
 
 function proxyEntryLabel(value: ProxyRecord) {
   const [host] = proxyAddressLines(value)
@@ -73,8 +82,8 @@ function kernelApplyStatus(value: ProxyRecord) {
   const server = servers.value.find((item) => item.id === value.server_id)
   const components = server?.agent_config_components
   if (!server || !components || components.version !== server.desired_state_version) return '应用状态未知或待同步'
-  const status = value.protocol === 'hysteria2' && components.statuses.hy2_instances
-    ? components.statuses.hy2_instances : components.statuses[value.kernel === 'sing-box' ? 'singbox' : 'xray']
+  if (value.protocol === 'hysteria2' && value.config.port_hopping_enabled && components.statuses.hy2_port_hopping === 'failed') return '端口跳跃应用失败'
+  const status = runtimeStatus(value, components.statuses)
   return status === 'success' ? '内核配置已应用' : status === 'failed' ? '内核应用失败' : '应用状态未知'
 }
 
@@ -82,8 +91,8 @@ function kernelApplyError(value: ProxyRecord) {
   const server = servers.value.find((item) => item.id === value.server_id)
   const components = server?.agent_config_components
   if (!server || !components || components.version !== server.desired_state_version ||
-      (value.protocol === 'hysteria2' && components.statuses.hy2_instances
-        ? components.statuses.hy2_instances : components.statuses[value.kernel === 'sing-box' ? 'singbox' : 'xray']) !== 'failed') return ''
+      (runtimeStatus(value, components.statuses) !== 'failed' &&
+       !(value.protocol === 'hysteria2' && value.config.port_hopping_enabled && components.statuses.hy2_port_hopping === 'failed'))) return ''
   return server.agent_config_sync_error || ''
 }
 
@@ -116,9 +125,8 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
 </script>
 
 <template>
-<n-alert v-if="error" class="page-alert" type="error" closable @close="error = ''">
-    {{ error }}
-  </n-alert>
+<ErrorDialog v-model:message="error" />
+  <ErrorDialog v-model:message="selectedError" />
 
   <n-card class="managed-node-card" title="受管节点" :bordered="true">
     <template #header-extra>
@@ -160,7 +168,7 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
               <n-tag :type="value.enabled ? 'success' : 'default'" size="small">{{ value.enabled ? '启用' : '禁用' }}</n-tag>
               <small class="secondary-text" title="当前连接与地址信息，不代表连通性探测结果">{{ proxyResourceAvailability(value, servers.find(server => server.id === value.server_id)).label }}</small>
 			  <small class="secondary-text">{{ kernelApplyStatus(value) }}</small>
-			  <small v-if="kernelApplyError(value)" class="secondary-text">服务器配置错误：{{ kernelApplyError(value) }}</small>
+			  <n-button v-if="kernelApplyError(value)" size="tiny" text type="error" @click="selectedError = kernelApplyError(value)">查看报错</n-button>
             </td>
             <td class="server-actions">
               <div class="server-action-buttons">

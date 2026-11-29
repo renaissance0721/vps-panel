@@ -110,7 +110,7 @@ test('中转新增时入口域名和监听端口随来源及目标刷新，编�
   assert.match(view, /const savedEntryHost = entryHostMode\.value === 'bound'[\s\S]*\? entryHost\.value[\s\S]*: ''/)
   assert.match(view, /function syncCreateListenPortToTarget\(\) \{\s*if \(formMode\.value !== 'create'\) return/s)
   assert.match(view, /targetType\.value === 'proxy'[\s\S]*?listen_port[\s\S]*?targetType\.value === 'landing'[\s\S]*?\.port[\s\S]*?: targetPort\.value/)
-  assert.match(view, /function onTargetProxyChange\(\) \{\s*syncCreateListenPortToTarget\(\)/s)
+  assert.match(view, /function onTargetProxyChange\(\) \{[\s\S]*?syncCreateListenPortToTarget\(\)/s)
   assert.match(view, /function onTargetLandingChange\(\)[\s\S]*?syncCreateListenPortToTarget\(\)/)
   assert.match(view, /v-model\.number="targetPort"[^>]*@input="syncCreateListenPortToTarget"/)
   assert.doesNotMatch(view, /watch\(\s*listenPort/)

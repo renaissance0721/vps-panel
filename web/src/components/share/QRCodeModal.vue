@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import ErrorDialog from '../ErrorDialog.vue'
 import { ref, watch } from 'vue'
-import { NAlert, NButton, NCard, NModal, NSpin } from 'naive-ui'
+import { NButton, NCard, NModal, NSpin } from 'naive-ui'
 import QRCode from 'qrcode'
 
 const props = defineProps<{
@@ -16,6 +17,7 @@ const emit = defineEmits<{ 'update:show': [show: boolean] }>()
 
 const image = ref('')
 const error = ref('')
+const failed = ref(false)
 const selectedURI = ref('')
 let generation = 0
 
@@ -28,6 +30,7 @@ watch([() => props.show, selectedURI, () => props.uri], async ([show]) => {
   const current = ++generation
   image.value = ''
   error.value = ''
+  failed.value = false
   if (!show || !uri) return
   try {
     const result = await QRCode.toDataURL(uri, {
@@ -37,7 +40,7 @@ watch([() => props.show, selectedURI, () => props.uri], async ([show]) => {
     })
     if (current === generation && props.show && (selectedURI.value || props.uri) === uri) image.value = result
   } catch {
-    if (current === generation && props.show && (selectedURI.value || props.uri) === uri) error.value = '二维码生成失败'
+    if (current === generation && props.show && (selectedURI.value || props.uri) === uri) { error.value = '二维码生成失败'; failed.value = true }
   }
 }, { immediate: true })
 
@@ -63,7 +66,8 @@ function setShow(show: boolean) {
             <option v-for="link in links" :key="link.value" :value="link.value">{{ link.label }}</option>
           </select>
         </label>
-        <n-alert v-if="error" type="error">{{ error }}</n-alert>
+        <ErrorDialog v-model:message="error" />
+        <p v-if="failed">二维码暂不可用，请使用链接。</p>
         <img v-else-if="image" class="qr-modal-image" :src="image" :alt="`${title} 二维码`" />
         <n-spin v-else-if="show && uri" size="small" />
         <p>{{ instruction || '使用支持该协议的客户端扫描二维码即可导入' }}</p>

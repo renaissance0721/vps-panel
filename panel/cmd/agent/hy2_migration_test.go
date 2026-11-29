@@ -98,8 +98,9 @@ func TestHY2MigrationFailureRestoresSource(t *testing.T) {
 			if !source.active || target.active {
 				t.Fatal("source was not restored or target was left running")
 			}
-			if _, err := os.Stat(m.journalPath); !errors.Is(err, os.ErrNotExist) {
-				t.Fatal("rolled-back migration retains its coordinator journal")
+			journal, err := m.read()
+			if err != nil || journal == nil || journal.Phase != "rolled_back" {
+				t.Fatal("rollback receipt was not retained")
 			}
 		})
 	}

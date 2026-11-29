@@ -685,7 +685,8 @@ test('服务器详情展示中国 IP 入站限制状态并允许历史开启状�
   model.viewServer(serverRecord({ ...supported, status: 'online', block_china_inbound: true, agent_config_sync_status: 'failed', agent_config_sync_error: 'managed China inbound firewall requires nftables' }))
   const failed = await render('components/server/ServerDetail.vue', model)
   assert.match(failed, /配置应用失败/)
-  assert.match(failed, /managed China inbound firewall requires nftables/)
+  assert.match(failed, /查看报错/)
+  assert.doesNotMatch(failed, /managed China inbound firewall requires nftables/)
 
   model.viewServer(serverRecord())
   const unsupportedOff = await render('components/server/ServerDetail.vue', model)
@@ -1069,6 +1070,29 @@ test('Proxy Client 列表实际渲染不含凭据，两个协议仍复制后端 
     assert.equal(copied, expectedURI)
     assert.equal(model.copiedClientID.value, 2)
   }
+})
+
+test('代理详情按协议隔离字段，Hy2 客户端只展示可用的流量', async () => {
+  let model
+  await renderToString(createSSRApp({ setup() { model = useProxies({ servers: [] }); return () => null } }))
+  model.proxyDetailOpen.value = true
+  model.clientDetailOpen.value = true
+  const client = { id: 2, name: '手机', status: 'normal', enabled: true, effective_enabled: true, client_udp443: false, expires_at: null, metrics: null }
+  for (const protocol of ['vless', 'shadowsocks', 'hysteria2']) {
+    model.selectedProxy.value = { id: 3, server_id: 1, name: 'node', protocol, kernel: protocol === 'hysteria2' ? 'xray' : 'xray', listen_port: 443, enabled: true, node_role: 'direct', config: { security: 'reality', server_name: 'example.com', method: 'aes-128-gcm' }, clients: [] }
+    const html = await render('components/proxy/ProxyDetail.vue', model)
+    assert.equal(html.includes('加密方法'), protocol === 'shadowsocks')
+    assert.equal(html.includes('基础监听端口'), protocol === 'hysteria2')
+    assert.equal(html.includes('REALITY'), protocol === 'vless')
+  }
+  model.selectedShare.value = { client, protocol: 'hysteria2', address: 'example.com', port: 443, uri: 'hysteria2://test', server_name: 'example.com' }
+  assert.doesNotMatch(await render('components/proxy/ClientDetail.vue', model), /本周期上行|本周期总流量/)
+  model.selectedShare.value.client.metrics = { cycle_uplink_bytes: 100, cycle_downlink_bytes: 200, used_bytes: 300 }
+  const html = await render('components/proxy/ClientDetail.vue', model)
+  assert.match(html, /本周期上行/)
+  assert.match(html, /本周期下行/)
+  assert.match(html, /本周期总流量/)
+  assert.doesNotMatch(html, /流量周期|重置本周期流量/)
 })
 
 test('Proxy 客户端二维码点击后读取现有分享 URI，详情复用已加载的 URI，关闭清空状态', async t => {

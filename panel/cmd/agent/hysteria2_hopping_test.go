@@ -12,6 +12,33 @@ import (
 	"github.com/renaissance0721/vps-panel/panel/internal/agentcontrol"
 )
 
+func TestHoppingForeignXTExpressions(t *testing.T) {
+	ranges := []hy2HoppingRule{{listen: "0.0.0.0", start: 20000, end: 20100}}
+	for _, tc := range []struct {
+		name, chain, expr string
+		conflict          bool
+	}{
+		{"Docker addrtype match", "nat", `{"xt":{"type":"match","name":"addrtype"}}`, false},
+		{"filter match", "filter", `{"xt":{"type":"match","name":"addrtype"}}`, false},
+		{"filter known verdict", "filter", `{"xt":{"type":"target","name":"ACCEPT"}}`, false},
+		{"DNAT target", "nat", `{"xt":{"type":"target","name":"DNAT"}}`, true},
+		{"REDIRECT target", "nat", `{"xt":{"type":"target","name":"REDIRECT"}}`, true},
+		{"MASQUERADE target", "nat", `{"xt":{"type":"target","name":"MASQUERADE"}}`, false},
+		{"SNAT target", "nat", `{"xt":{"type":"target","name":"SNAT"}}`, false},
+		{"native masquerade", "nat", `{"masquerade":{}}`, false},
+		{"unknown target", "nat", `{"xt":{"type":"target","name":"mystery"}}`, true},
+		{"invalid xt", "nat", `{"xt":{"type":"unknown"}}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := `{"nftables":[{"chain":{"family":"ip","table":"other","name":"pre","type":"` + tc.chain + `","hook":"prerouting"}},{"rule":{"family":"ip","table":"other","chain":"pre","expr":[` + tc.expr + `]}}]}`
+			err := checkForeignNATRules([]byte(doc), ranges)
+			if (err != nil) != tc.conflict {
+				t.Fatalf("conflict=%v, error=%v", tc.conflict, err)
+			}
+		})
+	}
+}
+
 func TestHoppingFailureRestoresPreviousSingboxConfiguration(t *testing.T) {
 	manager, service := newTestSingboxManager(t)
 	proxy := testSingboxProxy(t, 1, 443)

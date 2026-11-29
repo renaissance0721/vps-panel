@@ -201,6 +201,7 @@ func (s *server) updateProxy(w http.ResponseWriter, r *http.Request, user auth.U
 }
 
 func (s *server) supportsHysteria2Hopping(r *http.Request, serverID int64, family string) (bool, error) {
+	family = strings.ToLower(strings.TrimSpace(family))
 	supported, err := s.serverSupportsCapability(r, serverID, agentcontrol.CapabilityHysteria2PortHopping)
 	if err != nil || !supported {
 		return supported, err

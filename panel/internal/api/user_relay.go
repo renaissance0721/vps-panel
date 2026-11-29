@@ -334,7 +334,7 @@ func (s *server) getMyRelayShare(w http.ResponseWriter, r *http.Request, user au
 		return
 	}
 	share, err := s.proxies.GetClientShareAtEndpoint(r.Context(), clientID, proxystore.ShareEndpoint{
-		Address: value.EntryAddress, Port: value.ListenPort,
+		Address: value.EntryAddress, Port: value.ListenPort, Relay: true,
 	})
 	if err != nil {
 		writeProxyError(w, err)

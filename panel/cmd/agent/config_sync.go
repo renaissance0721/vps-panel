@@ -166,9 +166,14 @@ func newConfigSynchronizer(value config, client *http.Client) *configSynchronize
 	hopping := newHY2HoppingManager()
 	hy2 := newHY2Runtime(singbox, xray, hopping)
 	runner := newAgentDiagnosticRunner(xray, realm)
+	runner.hy2 = hy2
 	var synchronizer *configSynchronizer
+	pendingCertificates := map[string]map[string]bool{"xray": {}, "sing-box": {}}
 	synchronizer = &configSynchronizer{config: value, client: client, renewCertificates: func(ctx context.Context) error {
-		return errors.Join(xray.renewCertificates(ctx), singbox.renewCertificates(ctx))
+		if !synchronizer.hasSuccessfulState {
+			return nil
+		}
+		return renewManagedCertificates(ctx, synchronizer.lastSuccessfulState, xray, singbox, hy2, pendingCertificates)
 	}, refreshHopping: func(ctx context.Context, state desiredState) error {
 		rules, err := hysteriaHoppingRulesForState(state)
 		if err != nil {
@@ -181,6 +186,16 @@ func newConfigSynchronizer(value config, client *http.Client) *configSynchronize
 			return err
 		}
 		if isolated {
+			values, err := isolatedHY2Proxies(state)
+			if err != nil {
+				return err
+			}
+			// Upgrade and validate shared binaries before the shared Xray
+			// manager can replace them independently of isolated instances.
+			synchronizer.components = nil
+			if err := hy2.prepareBinaries(ctx, state, values); err != nil {
+				return err
+			}
 			shared := state
 			shared.Xray.Proxies = nil
 			keepXrayBinary := false
@@ -192,7 +207,14 @@ func newConfigSynchronizer(value config, client *http.Client) *configSynchronize
 				}
 			}
 			for _, migration := range state.Hysteria2Migrations {
-				keepXrayBinary = keepXrayBinary || migration.TargetKernel == "xray"
+				keepXrayBinary = keepXrayBinary || migration.TargetKernel == "xray" || migration.SourceKernel == "xray"
+			}
+			instances, err := hy2.instances()
+			if err != nil {
+				return err
+			}
+			for _, instance := range instances {
+				keepXrayBinary = keepXrayBinary || instance.kernel == "xray"
 			}
 			shared.Xray.Enabled = len(shared.Xray.Proxies) != 0
 			if keepXrayBinary {
@@ -215,11 +237,11 @@ func newConfigSynchronizer(value config, client *http.Client) *configSynchronize
 						return err
 					}
 				}
-				xrayMatches, err := managedConfigurationMatches(ctx, xray.configPath, shared.Xray.Enabled, xrayCandidate, xray.serviceManager())
+				xrayMatches, err := managedConfigurationMatches(ctx, xray.configPath, shared.Xray.Enabled, shared.Xray.Purge, xrayCandidate, xray.serviceManager())
 				if err != nil {
 					return err
 				}
-				realmMatches, err := managedConfigurationMatches(ctx, realm.configPath, state.Realm.Enabled, realmCandidate, realm.serviceManager())
+				realmMatches, err := managedConfigurationMatches(ctx, realm.configPath, state.Realm.Enabled, state.Realm.Purge, realmCandidate, realm.serviceManager())
 				if err != nil {
 					return err
 				}
@@ -233,14 +255,14 @@ func newConfigSynchronizer(value config, client *http.Client) *configSynchronize
 							xray.acmeDomains = append(xray.acmeDomains, proxy.ServerName)
 						}
 					}
-				} else if len(state.Hysteria2Migrations) != 0 {
+				} else if len(state.Hysteria2Migrations) != 0 && !shared.Xray.Purge {
 					deferMigration = true
 				}
 				if realmMatches {
 					applyRealm = func(ctx context.Context, _ desiredRealmState) error {
 						return realm.reconcileFirewall(ctx, expectedRealmFirewallRules(state.Realm.Relays))
 					}
-				} else if len(state.Hysteria2Migrations) != 0 {
+				} else if len(state.Hysteria2Migrations) != 0 && !state.Realm.Purge {
 					deferMigration = true
 				}
 			}
@@ -263,6 +285,22 @@ func newConfigSynchronizer(value config, client *http.Client) *configSynchronize
 				synchronizer.components["hy2_instances"] = "failed"
 				synchronizer.components["hy2_port_hopping"] = "failed"
 				return err
+			}
+			if keepXrayBinary && state.Xray.Purge && !state.Xray.Enabled && len(state.Hysteria2Migrations) == 0 {
+				remaining, err := hy2.instances()
+				if err != nil {
+					return err
+				}
+				used := false
+				for _, instance := range remaining {
+					used = used || instance.kernel == "xray"
+				}
+				if !used {
+					if err := xray.purge(ctx); err != nil {
+						synchronizer.components["xray"] = "failed"
+						return err
+					}
+				}
 			}
 			synchronizer.components["singbox"] = "success"
 			synchronizer.components["hy2_instances"] = "success"
@@ -338,7 +376,10 @@ func hysteriaHoppingRulesForState(state desiredState) ([]hy2HoppingRule, error) 
 // During a Hy2 migration, avoid restarting unrelated shared services merely
 // because their listener health checks are transient. Changed shared configs
 // are synchronized first and the migration is retried on the next poll.
-func managedConfigurationMatches(ctx context.Context, path string, enabled bool, candidate []byte, service serviceManager) (bool, error) {
+func managedConfigurationMatches(ctx context.Context, path string, enabled, purge bool, candidate []byte, service serviceManager) (bool, error) {
+	if purge {
+		return false, nil
+	}
 	current, exists, err := readOptionalFile(path)
 	if err != nil {
 		return false, err
@@ -725,6 +766,7 @@ func desiredStateErrorMessage(err error) string {
 		errHoppingLegacyConflict,
 		errHoppingNATInspect,
 		errHoppingNATConflict,
+		errHoppingConnected,
 		errHoppingConflict,
 		errHoppingApply,
 		errManagedChinaInboundRequiresNFT,

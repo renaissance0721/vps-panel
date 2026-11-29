@@ -298,7 +298,7 @@ export function useProxies(props: { servers: ServerOption[]; users: import('../t
       const share = await loadShare(client.id)
       qrURI.value = share.uri
       qrTitle.value = `${selectedProxy.value?.name ?? share.proxy_name} - ${client.name}`
-      qrSubtitle.value = share.protocol === 'vless' ? 'VLESS' : 'Shadowsocks 2022'
+      qrSubtitle.value = share.protocol === 'vless' ? 'VLESS' : share.protocol === 'hysteria2' ? 'Hysteria2' : 'Shadowsocks 2022'
       qrOpen.value = true
     })
   }
@@ -307,7 +307,7 @@ export function useProxies(props: { servers: ServerOption[]; users: import('../t
     if (!selectedShare.value) return
     qrURI.value = selectedShare.value.uri
     qrTitle.value = `${selectedShare.value.proxy_name} - ${selectedShare.value.client.name}`
-    qrSubtitle.value = selectedShare.value.protocol === 'vless' ? 'VLESS' : 'Shadowsocks 2022'
+    qrSubtitle.value = selectedShare.value.protocol === 'vless' ? 'VLESS' : selectedShare.value.protocol === 'hysteria2' ? 'Hysteria2' : 'Shadowsocks 2022'
     qrOpen.value = true
   }
 

@@ -87,6 +87,45 @@ func TestHY2RuntimeMigrationAndPanelAcknowledgement(t *testing.T) {
 	}
 }
 
+func TestHY2RuntimeInterruptedXrayMigrationRetainsTrafficUntilReceipt(t *testing.T) {
+	migration, proxy, source, _ := migrationFixture(t, "xray", "sing-box")
+	migration.finalTraffic = []agentcontrol.Hysteria2FinalTraffic{{ClientID: proxy.Clients[0].ID, UplinkBytes: 123, DownlinkBytes: 456}}
+	if err := migration.save("rollback"); err != nil {
+		t.Fatal(err)
+	}
+	if err := migration.source.stopForMigration(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Dir(filepath.Dir(migration.journalPath))
+	m := &hy2Runtime{root: root, migrationDir: filepath.Dir(migration.journalPath), verify: func(context.Context, *hy2Instance, desiredProxy) error { return nil }}
+	m.instance = func(_ int64, kernel string) (*hy2Instance, error) {
+		if kernel == "xray" {
+			return migration.source, nil
+		}
+		return migration.target, nil
+	}
+	snapshots := 0
+	m.snapshotTraffic = func(context.Context, *hy2Instance) ([]agentcontrol.Hysteria2FinalTraffic, error) {
+		snapshots++
+		return nil, nil
+	}
+	request := agentcontrol.Hysteria2Migration{ProxyID: proxy.ID, SourceKernel: "xray", TargetKernel: "sing-box", RequestedVersion: 7, Enabled: true}
+	state := desiredState{Hysteria2Migrations: []agentcontrol.Hysteria2Migration{request}}
+	values := map[int64]hy2RuntimeProxy{proxy.ID: {proxy: proxy, kernel: "xray"}}
+	for attempt := 0; attempt < 2; attempt++ {
+		reports, err := m.applyMigrations(t.Context(), state, values, func(context.Context) error { return nil })
+		if err == nil || len(reports) != 1 || reports[0].Status != "failed" || !reports[0].SourceRestarted || len(reports[0].FinalTraffic) != 1 || reports[0].FinalTraffic[0].UplinkBytes != 123 || snapshots != 0 || !source.active {
+			t.Fatalf("recovery report %+v, snapshots=%d, error=%v", reports, snapshots, err)
+		}
+	}
+	if err := m.reconcileMigrationJournals(t.Context(), desiredState{}, values, func(context.Context) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(migration.journalPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("acknowledged rollback journal remains")
+	}
+}
+
 func TestHY2RuntimeDetectsActiveInstanceWithoutModeMarker(t *testing.T) {
 	root := t.TempDir()
 	instance, service := migrationInstance(t, root, 1, "sing-box")
@@ -168,6 +207,52 @@ func TestHY2RuntimeRemovesOnlyInactiveOwnedInstance(t *testing.T) {
 	}
 }
 
+func TestHY2RuntimeRemovesOldKernelAfterConfirmedMigration(t *testing.T) {
+	root := t.TempDir()
+	source, sourceService := migrationInstance(t, root, 1, "sing-box")
+	target, targetService := migrationInstance(t, root, 1, "xray")
+	proxy := testSingboxProxy(t, 1, 443)
+	for i := range proxy.Clients {
+		proxy.Clients[i].StatsID = fmt.Sprintf("vp-client-%d", proxy.Clients[i].ID)
+	}
+	if err := source.apply(t.Context(), proxy, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := source.commit(); err != nil {
+		t.Fatal(err)
+	}
+	sourceService.active = false
+	if err := target.apply(t.Context(), proxy, "127.0.0.1:10088"); err != nil {
+		t.Fatal(err)
+	}
+	if err := target.commit(); err != nil {
+		t.Fatal(err)
+	}
+	m := &hy2Runtime{root: root, modePath: filepath.Join(root, "state", "mode"), conversionPath: filepath.Join(root, "state", "conversion.json"), migrationDir: filepath.Join(root, "state", "migrations")}
+	m.instance = func(_ int64, kernel string) (*hy2Instance, error) {
+		if kernel == "xray" {
+			return target, nil
+		}
+		return source, nil
+	}
+	m.prepare = func(context.Context, desiredState, map[int64]hy2RuntimeProxy) error { return nil }
+	m.reconcileFirewall = func(context.Context, []firewallRule) error { return nil }
+	m.verify = func(context.Context, *hy2Instance, desiredProxy) error { return nil }
+	if err := m.writeMode(); err != nil {
+		t.Fatal(err)
+	}
+	state := desiredState{Hysteria2InventoryComplete: true, Xray: desiredXrayState{Enabled: true, Proxies: []desiredProxy{proxy}}}
+	if _, err := m.apply(t.Context(), state, func(context.Context) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(source.dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("old kernel instance was retained")
+	}
+	if !targetService.active || targetService.restarts != 0 {
+		t.Fatal("active instance was disrupted")
+	}
+}
+
 func TestHY2RuntimeConfirmsAlreadyRunningTarget(t *testing.T) {
 	root := t.TempDir()
 	instances := make(map[string]*hy2Instance)
@@ -246,6 +331,28 @@ func TestHY2RuntimeDoesNotAcknowledgeWrongInactiveKernel(t *testing.T) {
 	}
 	if !target.active {
 		t.Fatal("mismatched state stopped the target before safe reconciliation")
+	}
+}
+
+func TestHY2RuntimeClearsOldRollbackBeforeNewMigration(t *testing.T) {
+	migration, proxy, _, _ := migrationFixture(t, "sing-box", "xray")
+	if err := migration.save("rolled_back"); err != nil {
+		t.Fatal(err)
+	}
+	m := &hy2Runtime{migrationDir: filepath.Dir(migration.journalPath), verify: func(context.Context, *hy2Instance, desiredProxy) error { return nil }}
+	m.instance = func(_ int64, kernel string) (*hy2Instance, error) {
+		if kernel == "sing-box" {
+			return migration.source, nil
+		}
+		return migration.target, nil
+	}
+	state := desiredState{Hysteria2Migrations: []agentcontrol.Hysteria2Migration{{ProxyID: 1, SourceKernel: "sing-box", TargetKernel: "xray", RequestedVersion: 8}}}
+	values := map[int64]hy2RuntimeProxy{1: {proxy: proxy, kernel: "sing-box"}}
+	if err := m.reconcileMigrationJournals(t.Context(), state, values, func(context.Context) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(migration.journalPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("old rollback journal remains")
 	}
 }
 

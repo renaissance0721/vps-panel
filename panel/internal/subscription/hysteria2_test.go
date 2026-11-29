@@ -32,6 +32,63 @@ func TestHysteria2MihomoHoppingPorts(t *testing.T) {
 	}
 }
 
+func TestPersonalHysteria2HoppingEndpointExports(t *testing.T) {
+	db, service := newSubscriptionTestService(t)
+	insertPersonalTestUser(t, db, 100, "admin", "admin")
+	insertSubscriptionTestServer(t, db, 1, "Target", "1.1.1.1")
+	proxies := proxystore.NewService(db)
+	proxy, _, err := proxies.Create(t.Context(), proxystore.CreateInput{ServerID: 1, Name: "Hy2", Protocol: proxystore.ProtocolHysteria2, ListenPort: 443, EntryHostMode: proxystore.EntryHostManual, EntryHost: "node.example.com", ServerName: "tls.example.com", TLSMode: proxystore.TLSModeACME, FirstClientName: "admin", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE proxies SET config_json=json_set(config_json,'$.hysteria2.port_hopping_enabled',json('true'),'$.hysteria2.port_hopping_start',20000,'$.hysteria2.port_hopping_end',20100) WHERE id=?`, proxy.ID); err != nil {
+		t.Fatal(err)
+	}
+	actor := PersonalSubscriptionActor{UserID: 100, Role: "admin"}
+	group, err := service.CreatePersonalSubscription(t.Context(), actor, CreatePersonalSubscriptionInput{Name: "personal", ClientName: "admin", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, port := "override.example.com", 8443
+	group, err = service.SetPersonalSubscriptionNodes(t.Context(), actor, group.ID, []SetPersonalSubscriptionNodeInput{{SourceType: PersonalSourceProxy, SourceID: proxy.ID, Enabled: true, EntryHost: &host, EntryPort: &port}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, enabled := range []bool{true, false} {
+		if !enabled {
+			if _, err := db.Exec(`UPDATE proxies SET config_json=json_set(config_json,'$.hysteria2.port_hopping_enabled',json('false')) WHERE id=?`, proxy.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		data, err := service.GeneratePersonalSubscriptionData(t.Context(), group.Token)
+		if err != nil || len(data.Nodes) != 1 {
+			t.Fatalf("personal data: %v", err)
+		}
+		want := ""
+		if enabled {
+			want = "20000-20100"
+		}
+		if data.Nodes[0].Address != host || data.Nodes[0].Port != port || data.Nodes[0].Hysteria2Ports != want {
+			t.Fatalf("endpoint or ports lost: %+v", data.Nodes[0])
+		}
+		yamlData, err := RenderPersonalMihomoSubscription(data)
+		if err != nil || strings.Contains(string(yamlData), "ports: 20000-20100") != enabled {
+			t.Fatalf("Mihomo ports: %v", err)
+		}
+		base64Data, err := RenderPersonalBase64Subscription(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		uri, err := base64.StdEncoding.DecodeString(base64Data)
+		if err != nil || strings.Contains(string(uri), "@override.example.com:20000-20100/") != enabled {
+			t.Fatalf("Base64 URI: %v", err)
+		}
+		if strings.Contains(data.Nodes[0].URI, "@override.example.com:20000-20100/") != enabled {
+			t.Fatal("direct URI lost hopping")
+		}
+	}
+}
+
 func TestRemoteHysteria2HoppingURIAndMihomo(t *testing.T) {
 	raw := "hysteria2://synthetic%40password@[2001:db8::1]:20000-30000/?sni=tls.example.com&obfs=salamander&obfs-password=synthetic#Original"
 	parsed, err := parseRemoteSubscription([]byte(raw))
@@ -60,6 +117,27 @@ func TestRemoteHysteria2HoppingURIAndMihomo(t *testing.T) {
 	uri, err = remoteURI(mihomo)
 	if err != nil || !strings.Contains(uri, "@node.example.com:20000-30000") {
 		t.Fatalf("Mihomo-to-URI hopping conversion failed: %v", err)
+	}
+}
+
+func TestRemoteHysteria2ExtendedParameters(t *testing.T) {
+	node := ResolvedSubscriptionNode{Name: "test", Protocol: "hysteria2", RemoteFormat: "uri", RemotePayload: "hysteria2://user:pass@node.example.com:443/?mport=20000-20100&skip-cert-verify=true&udp=true&up=100&down=200"}
+	value, err := renderRemoteMihomo(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := value.Decode(&fields); err != nil {
+		t.Fatal(err)
+	}
+	if fields["password"] != "user:pass" || fields["ports"] != "20000-20100" || fields["skip-cert-verify"] != true || fields["udp"] != true || fields["up"] != "100" || fields["down"] != "200" {
+		t.Fatalf("incorrect conversion: %#v", fields)
+	}
+	node.RemoteFormat = "mihomo"
+	node.RemotePayload = "name: test\ntype: hysteria2\nserver: node.example.com\nport: 443\nports: 20050\npassword: test\nskip-cert-verify: true\nudp: true\nup: 100\ndown: 200\n"
+	uri, err := remoteURI(node)
+	if err != nil || !strings.Contains(uri, "node.example.com:20050") || !strings.Contains(uri, "skip-cert-verify=true") || !strings.Contains(uri, "udp=true") {
+		t.Fatalf("conversion failed: %s %v", uri, err)
 	}
 }
 

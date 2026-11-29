@@ -2,12 +2,51 @@ package proxy
 
 import (
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/renaissance0721/vps-panel/panel/internal/listener"
 )
+
+func TestHoppingTriggerAutoIDAndConcurrentInsert(t *testing.T) {
+	db, _, serverID := newTestService(t)
+	if _, err := db.Exec(`CREATE TEMP TABLE observed_new_id (id INTEGER); CREATE TEMP TRIGGER capture_new_id BEFORE INSERT ON proxies BEGIN INSERT INTO observed_new_id VALUES (NEW.id); END`); err != nil {
+		t.Fatal(err)
+	}
+	insert := `INSERT INTO proxies (server_id,name,protocol,kernel,listen_port,config_json,created_at,updated_at) VALUES (?, ?, 'hysteria2', 'sing-box', ?, '{"hysteria2":{"port_hopping_enabled":true,"port_hopping_start":20000,"port_hopping_end":20100}}', 1, 1)`
+	var wg sync.WaitGroup
+	results := make(chan error, 2)
+	for i, port := range []int{443, 8443} {
+		wg.Add(1)
+		go func(i, port int) {
+			defer wg.Done()
+			_, err := db.Exec(insert, serverID, fmt.Sprintf("hy2-%d", i), port)
+			results <- err
+		}(i, port)
+	}
+	wg.Wait()
+	close(results)
+	success, conflicts := 0, 0
+	for err := range results {
+		if err == nil {
+			success++
+		} else if strings.Contains(err.Error(), "listener reservation conflict") {
+			conflicts++
+		} else {
+			t.Fatalf("unexpected insert error: %v", err)
+		}
+	}
+	if success != 1 || conflicts != 1 {
+		t.Fatalf("success=%d conflicts=%d", success, conflicts)
+	}
+	var newID int64
+	if err := db.QueryRow(`SELECT id FROM observed_new_id LIMIT 1`).Scan(&newID); err != nil || newID != -1 {
+		t.Fatalf("SQLite BEFORE INSERT NEW.id = %d, %v", newID, err)
+	}
+}
 
 func TestManagedKernelProtocolCompatibility(t *testing.T) {
 	for _, tc := range []struct {
@@ -85,6 +124,14 @@ func TestHysteria2PortHoppingReservationsAndShare(t *testing.T) {
 	if err != nil || !strings.Contains(share.URI, "@node.example.com:20000-20100/") || share.Hysteria2Ports != "20000-20100" {
 		t.Fatalf("invalid hopping share: %v", err)
 	}
+	direct, err := service.GetClientShareAtEndpoint(t.Context(), first.Clients[0].ID, ShareEndpoint{Address: "override.example.com", Port: 8443})
+	if err != nil || direct.Address != "override.example.com" || direct.Port != 8443 || direct.Hysteria2Ports != "20000-20100" || !strings.Contains(direct.URI, "@override.example.com:20000-20100/") {
+		t.Fatalf("direct endpoint lost hopping: %v", err)
+	}
+	relay, err := service.GetClientShareAtEndpoint(t.Context(), first.Clients[0].ID, ShareEndpoint{Address: "relay.example.com", Port: 9443, Relay: true})
+	if err != nil || relay.Hysteria2Ports != "" || !strings.Contains(relay.URI, "@relay.example.com:9443/") {
+		t.Fatalf("relay advertised target hopping: %v", err)
+	}
 	input.ListenPort = 8443
 	input.PortHoppingStart, input.PortHoppingEnd = 20050, 20200
 	if _, _, err := service.Create(t.Context(), input); !errors.Is(err, ErrPortConflict) {
@@ -102,9 +149,41 @@ func TestHysteria2PortHoppingReservationsAndShare(t *testing.T) {
 	if _, _, err := service.Update(t.Context(), first.ID, UpdateInput{PortHoppingEnabled: &enabled}); err != nil {
 		t.Fatal(err)
 	}
+	direct, err = service.GetClientShareAtEndpoint(t.Context(), first.Clients[0].ID, ShareEndpoint{Address: "override.example.com", Port: 8443})
+	if err != nil || direct.Hysteria2Ports != "" || !strings.Contains(direct.URI, "@override.example.com:8443/") {
+		t.Fatalf("disabled hopping remained in share: %v", err)
+	}
 	input.ListenPort = 20005
 	if _, _, err := service.Create(t.Context(), input); err != nil {
 		t.Fatalf("released hopping port unavailable: %v", err)
+	}
+}
+
+func TestHysteria2ClientQueriesExposeConfirmedKernelAndMetrics(t *testing.T) {
+	db, service, serverID := newTestService(t)
+	created, _, err := service.Create(t.Context(), CreateInput{ServerID: serverID, Name: "HY2", Protocol: ProtocolHysteria2, ListenPort: 443, EntryHostMode: EntryHostManual, EntryHost: "node.example.com", ServerName: "tls.example.com", TLSMode: TLSModeACME, FirstClientName: "first", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientID := created.Clients[0].ID
+	if _, err := db.Exec(`UPDATE proxies SET kernel='xray' WHERE id=?; INSERT INTO client_metrics(client_id,xray_uplink_bytes,xray_downlink_bytes,cycle_uplink_bytes,cycle_downlink_bytes,cycle_started_at,updated_at) VALUES (?,10,20,123,456,1,1)`, created.ID, clientID); err != nil {
+		t.Fatal(err)
+	}
+	client, err := service.GetClient(t.Context(), clientID)
+	if err != nil || client.Kernel != KernelXray || client.Metrics == nil || client.Metrics.CycleUplinkBytes != 123 {
+		t.Fatalf("client kernel or metrics missing: %v", err)
+	}
+	clients, err := service.ListClients(t.Context(), created.ID)
+	if err != nil || len(clients) != 1 || clients[0].Kernel != KernelXray {
+		t.Fatalf("list kernel missing: %v", err)
+	}
+	share, err := service.GetClientShare(t.Context(), clientID)
+	if err != nil || share.Kernel != KernelXray || share.Metrics == nil || share.Metrics.CycleDownlinkBytes != 456 {
+		t.Fatalf("share kernel or metrics missing: %v", err)
+	}
+	proxy, err := service.Get(t.Context(), created.ID)
+	if err != nil || len(proxy.Clients) != 1 || proxy.Clients[0].Kernel != KernelXray {
+		t.Fatalf("summary kernel missing: %v", err)
 	}
 }
 

@@ -26,7 +26,10 @@ const json = value => new Response(JSON.stringify(value), { status: 200 })
 
 test('机场订阅展示状态、节点数量、错误及操作', async () => {
   const { html } = await render(state => { state.loading.value = false; state.sources.value = [source] })
-  for (const text of ['Airport', '节点 1', '刷新失败', '不支持的节点', '查看节点', '立即刷新', '编辑', '删除']) assert.ok(html.includes(text), text)
+  for (const text of ['Airport', '节点 1', '查看上次刷新报错', '不支持的节点', '查看节点', '立即刷新', '编辑', '删除']) assert.ok(html.includes(text), text)
+  assert.ok(!html.includes('刷新失败'))
+  const opened = await render(state => { state.loading.value = false; state.sources.value = [source]; state.sourceError.value = source.last_error })
+  assert.match(opened.html, /刷新失败[\s\S]*复制报错[\s\S]*关闭/)
 })
 
 test('编辑保留已保存地址，替换地址和测试使用当前表单', async () => {

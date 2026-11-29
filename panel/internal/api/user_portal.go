@@ -135,7 +135,7 @@ func (s *server) getMyNodeShare(w http.ResponseWriter, r *http.Request, user aut
 			return
 		}
 		serverName, proxyName = relay.Name, client.ServerName+" · "+client.ProxyName
-		share, err = s.proxies.GetClientShareAtEndpoint(r.Context(), client.ID, proxystore.ShareEndpoint{Address: relay.EntryAddress, Port: relay.ListenPort})
+		share, err = s.proxies.GetClientShareAtEndpoint(r.Context(), client.ID, proxystore.ShareEndpoint{Address: relay.EntryAddress, Port: relay.ListenPort, Relay: true})
 	} else {
 		writeError(w, http.StatusConflict, "节点不可用")
 		return

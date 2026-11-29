@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from './components/ErrorDialog.vue'
 import {
   computed,
   onMounted,
@@ -335,6 +336,7 @@ function refreshOverview() {
 
 const navigation = createNavigation(window, (route, refresh) => {
   const pageChanged = currentPage.value !== route.page
+  if (pageChanged || currentSubscriptionTab.value !== route.tab) error.value = ''
   currentPage.value = route.page
   currentSubscriptionTab.value = route.tab
   if (refresh && pageChanged && route.page === 'overview') {
@@ -371,6 +373,8 @@ onUnmounted(() => {
 
 <template>
 <n-config-provider :theme-overrides="themeOverrides">
+    <ErrorDialog v-model:message="error" />
+    <ErrorDialog v-model:message="passwordResetError" />
     <div class="page-shell" :class="{ 'admin-shell': state?.authenticated }">
       <VerifyEmailView v-if="isVerifyEmailPage" :token="emailVerificationToken" />
       <ResetPasswordView v-else-if="isResetPasswordPage" :token="emailVerificationToken" />
@@ -383,7 +387,7 @@ onUnmounted(() => {
       </n-card>
 
       <n-card v-else-if="!state" class="auth-card" :bordered="true">
-        <n-alert title="管理面板暂不可用" type="error">{{ error }}</n-alert>
+        <n-alert title="管理面板暂不可用" type="warning">请检查连接后重试。</n-alert>
       </n-card>
 
       <n-card
@@ -394,7 +398,6 @@ onUnmounted(() => {
         <p class="eyebrow">账号邀请</p>
         <h1>创建受邀账户</h1>
         <p class="description">此邀请将创建{{ invitationRole ? userRoleLabel(invitationRole) : '' }}账号，仅可使用一次。</p>
-        <n-alert v-if="error" class="form-alert" type="error">{{ error }}</n-alert>
         <form class="auth-form" @submit.prevent="register">
           <label>
             <span>用户名</span>
@@ -433,7 +436,6 @@ onUnmounted(() => {
         <p class="eyebrow">首次初始化</p>
         <h1>初始化夕凪云</h1>
         <p class="description">创建首个管理员。完成后，此入口将永久关闭。</p>
-        <n-alert v-if="error" class="form-alert" type="error">{{ error }}</n-alert>
         <form class="auth-form" @submit.prevent="initialize">
           <label>
             <span>管理员用户名</span>
@@ -472,7 +474,6 @@ onUnmounted(() => {
         <p class="eyebrow">夕凪云</p>
         <h1>登录管理面板</h1>
         <p class="description">请使用已注册账号登录。</p>
-        <n-alert v-if="error" class="form-alert" type="error">{{ error }}</n-alert>
         <form class="auth-form" @submit.prevent="login">
           <label>
             <span>用户名或邮箱</span>
@@ -599,7 +600,6 @@ onUnmounted(() => {
 
             <transition name="page-fade" mode="out-in" appear>
               <div :key="currentPage" class="admin-page-content">
-                <n-alert v-if="error" class="page-alert" type="error">{{ error }}</n-alert>
 
                 <OverviewView v-if="currentPage === 'overview'" :model="overviewView" />
                 <MonitorView v-if="currentPage === 'monitor'" :servers="servers" :role="state.user?.role" />
@@ -634,7 +634,6 @@ onUnmounted(() => {
         <form class="auth-form" @submit.prevent="requestPasswordReset">
           <n-alert v-if="passwordResetMode === 'email'" type="info">系统只会向账号已经验证的邮箱发送邮件。如果邮件服务不可用或没有可用的已验证邮箱，请使用管理员审核。</n-alert>
           <n-alert v-else type="info">提交后当前密码不会立即改变。管理员审核通过后，新密码才会生效。为保护账号信息，系统不会确认用户名是否存在。</n-alert>
-          <n-alert v-if="passwordResetError" type="error">{{ passwordResetError }}</n-alert>
           <n-alert v-if="passwordResetStatus" type="success">{{ passwordResetStatus }}</n-alert>
           <label><span>{{ passwordResetMode === 'email' ? '用户名或邮箱' : '用户名' }}</span><n-input v-model:value="passwordResetUsername" :input-props="{ autocomplete: 'username' }" /></label>
           <template v-if="passwordResetMode === 'admin'">

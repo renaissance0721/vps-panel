@@ -43,6 +43,18 @@ func (s *Service) GetDesiredState(ctx context.Context, agentID, serverID int64) 
 		state.Decommission = true
 		state.BlockChinaInbound = false
 		state.XrayPurge = true
+		state.SingboxPurge = true
+		var implementation, capabilitiesJSON string
+		var apiVersion int
+		if err := tx.QueryRowContext(ctx, `SELECT implementation, api_version, capabilities_json FROM agents WHERE id = ?`, agentID).Scan(&implementation, &apiVersion, &capabilitiesJSON); err != nil {
+			return DesiredState{}, err
+		}
+		capabilities, err := DecodeCapabilities(capabilitiesJSON)
+		if err != nil {
+			return DesiredState{}, err
+		}
+		state.SupportsSingbox = DeclaresCapability(Metadata{Implementation: implementation, APIVersion: apiVersion, Capabilities: capabilities}, CapabilityProxyHysteria2)
+		state.SingboxProxies = []proxystore.DesiredProxy{}
 		state.RealmPurge = true
 		state.Proxies = []proxystore.DesiredProxy{}
 		state.Relays = []relaystore.DesiredRelay{}
@@ -226,6 +238,14 @@ func (s *Service) GetDesiredState(ctx context.Context, agentID, serverID int64) 
 	}
 	state.XrayPurge = !hasProxies
 	state.SingboxPurge = !hasSingbox
+	for _, migration := range state.Hysteria2Migrations {
+		if migration.SourceKernel == proxystore.KernelXray || migration.TargetKernel == proxystore.KernelXray {
+			state.XrayPurge = false
+		}
+		if migration.SourceKernel == proxystore.KernelSingbox || migration.TargetKernel == proxystore.KernelSingbox {
+			state.SingboxPurge = false
+		}
+	}
 	if hasSingbox && !state.SupportsSingbox {
 		return DesiredState{}, ErrSingboxUnsupported
 	}

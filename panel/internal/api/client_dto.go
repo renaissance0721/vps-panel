@@ -106,18 +106,19 @@ type clientMetricsResponse struct {
 }
 
 type clientShareResponse struct {
-	Client      clientResponse `json:"client"`
-	ProxyName   string         `json:"proxy_name"`
-	Address     string         `json:"address"`
-	Port        int            `json:"port"`
-	Protocol    string         `json:"protocol"`
-	Method      string         `json:"method,omitempty"`
-	Network     string         `json:"network,omitempty"`
-	Security    string         `json:"security,omitempty"`
-	ServerName  string         `json:"server_name,omitempty"`
-	Fingerprint string         `json:"fingerprint,omitempty"`
-	Flow        string         `json:"flow,omitempty"`
-	URI         string         `json:"uri"`
+	Client         clientResponse `json:"client"`
+	ProxyName      string         `json:"proxy_name"`
+	Address        string         `json:"address"`
+	Port           int            `json:"port"`
+	Hysteria2Ports string         `json:"hysteria2_ports,omitempty"`
+	Protocol       string         `json:"protocol"`
+	Method         string         `json:"method,omitempty"`
+	Network        string         `json:"network,omitempty"`
+	Security       string         `json:"security,omitempty"`
+	ServerName     string         `json:"server_name,omitempty"`
+	Fingerprint    string         `json:"fingerprint,omitempty"`
+	Flow           string         `json:"flow,omitempty"`
+	URI            string         `json:"uri"`
 }
 
 func toClientSummaryResponse(value proxystore.ClientSummary) clientSummaryResponse {
@@ -139,7 +140,7 @@ func toClientSummaryResponse(value proxystore.ClientSummary) clientSummaryRespon
 		TrafficLimitBytes: value.TrafficLimitBytes, TrafficResetMode: value.TrafficResetMode,
 		TrafficResetWeekday: value.TrafficResetWeekday, TrafficResetDay: value.TrafficResetDay,
 		TrafficResetTime: value.TrafficResetTime, NextResetAt: client.NextResetAt(time.Now()),
-		Metrics: toClientMetricsForProtocol(value.Protocol, value.Metrics), CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt,
+		Metrics: toClientMetricsForProtocol(value.Protocol, value.Kernel, value.Metrics), CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt,
 		SubscriptionManaged: value.SubscriptionManaged,
 	}
 }
@@ -158,7 +159,7 @@ func toClientResponse(value proxystore.Client) clientResponse {
 		TrafficLimitBytes: value.TrafficLimitBytes, TrafficResetMode: value.TrafficResetMode,
 		TrafficResetWeekday: value.TrafficResetWeekday, TrafficResetDay: value.TrafficResetDay,
 		TrafficResetTime: value.TrafficResetTime, NextResetAt: value.NextResetAt(time.Now()),
-		Metrics: toClientMetricsForProtocol(value.Protocol, value.Metrics), CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt,
+		Metrics: toClientMetricsForProtocol(value.Protocol, value.Kernel, value.Metrics), CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt,
 		SubscriptionManaged: value.SubscriptionManaged,
 	}
 }
@@ -175,8 +176,8 @@ func toClientMetricsResponse(value *proxystore.ClientMetrics) clientMetricsRespo
 	}
 }
 
-func toClientMetricsForProtocol(protocol string, value *proxystore.ClientMetrics) *clientMetricsResponse {
-	if protocol == proxystore.ProtocolHysteria2 {
+func toClientMetricsForProtocol(protocol, kernel string, value *proxystore.ClientMetrics) *clientMetricsResponse {
+	if protocol == proxystore.ProtocolHysteria2 && kernel != proxystore.KernelXray {
 		return nil
 	}
 	result := toClientMetricsResponse(value)

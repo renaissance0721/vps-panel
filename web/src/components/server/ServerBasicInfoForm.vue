@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from '../ErrorDialog.vue'
 import { h, toRefs, watch } from 'vue'
 import { NAlert, NButton, NCard, NInput, NInputNumber, NModal, NSelect, NSwitch } from 'naive-ui'
 import CountryFlag from '../common/CountryFlag.vue'
@@ -86,9 +87,7 @@ watch(expirationInput, (value) => {
       @close="closeBasicInfoModal"
     >
       <form class="basic-info-form" @submit.prevent="saveBasicInfo">
-        <n-alert v-if="basicInfoFormError" type="error" class="form-alert">
-          {{ basicInfoFormError }}
-        </n-alert>
+        <ErrorDialog v-model:message="basicInfoFormError" />
 
         <label><span>名称</span><n-input v-model:value="nameInput" maxlength="100" :disabled="submitting" /></label>
 

@@ -151,3 +151,24 @@ func TestHysteria2MigrationRequiresExplicitVersionedReceipt(t *testing.T) {
 		}
 	})
 }
+
+func TestInactiveHY2ClientsDoNotRequireRuntimeComponents(t *testing.T) {
+	db, service := migrationResultFixture(t, `[]`)
+	if _, err := db.Exec(`DELETE FROM hysteria2_kernel_migrations WHERE proxy_id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE proxies SET kernel = 'xray', enabled = 1,
+		config_json = '{"hysteria2":{"port_hopping_enabled":true,"port_hopping_start":20000,"port_hopping_end":20100}}' WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO clients (id, proxy_id, name, credential_json, effective_enabled_snapshot, created_at, updated_at) VALUES (1, 1, 'inactive', '{}', 0, 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.RecordConfigResult(t.Context(), 1, 1, ConfigResult{Version: 10, Status: ConfigSyncSuccess}); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	if err := db.QueryRow(`SELECT config_sync_status FROM agents WHERE id = 1`).Scan(&status); err != nil || status != ConfigSyncSuccess {
+		t.Fatalf("inactive client should not require runtime: %q %v", status, err)
+	}
+}

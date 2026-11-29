@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -14,11 +15,13 @@ import (
 type udp6OnlyLookup func(inode uint64, address net.IP, port int) (bool, error)
 
 type udpSocketRow struct {
-	address net.IP
-	port    int
-	inode   uint64
-	state   string
-	ipv6    bool
+	address    net.IP
+	remote     net.IP
+	port       int
+	remotePort int
+	inode      uint64
+	state      string
+	ipv6       bool
 }
 
 // /proc prints each network-order address word as a native-endian integer.
@@ -30,6 +33,13 @@ func readUDPListenerRows(read func(string) ([]byte, error)) ([]udpSocketRow, err
 	}{{"/proc/net/udp", false}, {"/proc/net/udp6", true}} {
 		data, err := read(table.path)
 		if err != nil {
+			if table.ipv6 && errors.Is(err, os.ErrNotExist) {
+				// An absent udp6 table is safe to ignore only if the IPv6
+				// kernel interface is absent as well; other failures remain fatal.
+				if _, probeErr := read("/proc/net/if_inet6"); errors.Is(probeErr, os.ErrNotExist) {
+					continue
+				}
+			}
 			return nil, fmt.Errorf("UDP listener table %s unavailable: %w", table.path, err)
 		}
 		for _, line := range strings.Split(string(data), "\n") {
@@ -40,21 +50,29 @@ func readUDPListenerRows(read func(string) ([]byte, error)) ([]udpSocketRow, err
 			if len(fields) < 10 {
 				return nil, errors.New("invalid UDP listener table row")
 			}
-			encoded, portText, ok := strings.Cut(fields[1], ":")
-			raw, decodeErr := hex.DecodeString(encoded)
 			wantLen := net.IPv4len
 			if table.ipv6 {
 				wantLen = net.IPv6len
 			}
-			value, portErr := strconv.ParseUint(portText, 16, 16)
+			parseEndpoint := func(field string) (net.IP, int, error) {
+				encoded, portText, ok := strings.Cut(field, ":")
+				raw, decodeErr := hex.DecodeString(encoded)
+				value, portErr := strconv.ParseUint(portText, 16, 16)
+				if !ok || decodeErr != nil || len(raw) != wantLen || len(portText) != 4 || portErr != nil {
+					return nil, 0, errors.New("invalid UDP endpoint")
+				}
+				for i := 0; i < len(raw); i += 4 {
+					binary.BigEndian.PutUint32(raw[i:i+4], binary.NativeEndian.Uint32(raw[i:i+4]))
+				}
+				return net.IP(raw), int(value), nil
+			}
+			address, port, localErr := parseEndpoint(fields[1])
+			remote, remotePort, remoteErr := parseEndpoint(fields[2])
 			inode, inodeErr := strconv.ParseUint(fields[9], 10, 64)
-			if !ok || decodeErr != nil || len(raw) != wantLen || len(portText) != 4 || portErr != nil || inodeErr != nil {
+			if localErr != nil || remoteErr != nil || inodeErr != nil {
 				return nil, errors.New("invalid UDP listener table row")
 			}
-			for i := 0; i < len(raw); i += 4 {
-				binary.BigEndian.PutUint32(raw[i:i+4], binary.NativeEndian.Uint32(raw[i:i+4]))
-			}
-			rows = append(rows, udpSocketRow{address: net.IP(raw), port: int(value), inode: inode, state: fields[3], ipv6: table.ipv6})
+			rows = append(rows, udpSocketRow{address: address, port: port, remote: remote, remotePort: remotePort, inode: inode, state: fields[3], ipv6: table.ipv6})
 		}
 	}
 	return rows, nil

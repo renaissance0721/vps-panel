@@ -103,7 +103,6 @@ func checkLegacyNATRules(data []byte, rules []hy2HoppingRule) error {
 		for i := 2; i < len(fields); i++ {
 			token := fields[i]
 			if token == "!" {
-				unknown = true
 				continue
 			}
 			if token == "-j" || token == "--jump" || token == "-g" || token == "--goto" {
@@ -129,7 +128,7 @@ func checkLegacyNATRules(data []byte, rules []hy2HoppingRule) error {
 					return errHoppingLegacyInspect
 				}
 				switch fields[i+1] {
-				case "tcp", "udp", "multiport", "comment", "conntrack", "state":
+				case "tcp", "udp", "multiport", "comment", "conntrack", "state", "addrtype":
 				default:
 					unknown = true
 				}
@@ -137,6 +136,11 @@ func checkLegacyNATRules(data []byte, rules []hy2HoppingRule) error {
 			if token == "--dport" || token == "--destination-port" || token == "--dports" || token == "--destination-ports" {
 				if i+1 >= len(fields) {
 					return errHoppingLegacyInspect
+				}
+				if i > 0 && fields[i-1] == "!" {
+					unknown = true
+					i++
+					continue
 				}
 				i++
 				var ports [][2]int

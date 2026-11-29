@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from './ErrorDialog.vue'
 import { onMounted, ref } from 'vue'
 import { NAlert, NButton, NInput, NSpin, NTag } from 'naive-ui'
 import { api } from '../api/client'
@@ -84,9 +85,9 @@ onMounted(async () => {
 
 <template>
   <section class="account-email-settings">
+    <ErrorDialog v-model:message="error" />
     <div v-if="loading" class="loading-row"><n-spin size="small" /><span>正在加载邮箱状态…</span></div>
     <template v-else>
-      <n-alert v-if="error" type="error">{{ error }}</n-alert>
       <n-alert v-if="message" type="success">{{ message }}</n-alert>
       <n-alert v-if="status && !status.available" type="warning">
         邮箱功能暂不可用：{{ status.unavailable_reason || '管理员尚未启用邮件服务' }}

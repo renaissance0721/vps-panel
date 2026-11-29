@@ -72,6 +72,25 @@ func TestSingboxRenderAndValidation(t *testing.T) {
 	}
 }
 
+func TestSingboxRenderNormalizesWindowsPEM(t *testing.T) {
+	proxy := testSingboxProxy(t, 1, 443)
+	proxy.TLS.Certificate = strings.ReplaceAll(proxy.TLS.Certificate, "\n", "\r\n")
+	proxy.TLS.PrivateKey = strings.ReplaceAll(proxy.TLS.PrivateKey, "\n", "\r\n")
+	data, err := renderManagedSingboxConfig([]desiredProxy{proxy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config singboxConfig
+	if err := json.Unmarshal(data, &config); err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range append(config.Inbounds[0].TLS.Certificate, config.Inbounds[0].TLS.Key...) {
+		if strings.Contains(value, "\r") {
+			t.Fatal("CRLF retained in rendered PEM")
+		}
+	}
+}
+
 func TestSingboxPortHoppingDoesNotChangeInboundSchema(t *testing.T) {
 	proxy := testSingboxProxy(t, 1, 443)
 	base, err := renderManagedSingboxConfig([]desiredProxy{proxy})

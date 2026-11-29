@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from '../components/ErrorDialog.vue'
 import { computed, onMounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NEmpty, NInput, NModal, NProgress, NRadio, NRadioGroup, NSpin } from 'naive-ui'
 import { api } from '../api/client'
@@ -17,7 +18,7 @@ type UserNode = {
   client_name: string
   server_name: string
   proxy_name: string
-  protocol: 'vless' | 'shadowsocks'
+  protocol: 'vless' | 'shadowsocks' | 'hysteria2'
   status: string
   enabled: boolean
   effective_enabled: boolean
@@ -32,7 +33,7 @@ type RelaySource = {
   client_id: number
   server_name: string
   proxy_name: string
-  protocol: 'vless' | 'shadowsocks'
+  protocol: 'vless' | 'shadowsocks' | 'hysteria2'
   effective_enabled: boolean
 }
 type RelayNode = { server_name: string; proxy_name: string }
@@ -47,8 +48,8 @@ type UserRelay = {
   entry_address: string
   enabled: boolean
 }
-type NodeShare = { uri: string; protocol: 'vless' | 'shadowsocks'; server_name: string; proxy_name: string }
-type RelayShare = { uri: string; protocol: 'vless' | 'shadowsocks'; name: string }
+type NodeShare = { uri: string; protocol: 'vless' | 'shadowsocks' | 'hysteria2'; server_name: string; proxy_name: string }
+type RelayShare = { uri: string; protocol: 'vless' | 'shadowsocks' | 'hysteria2'; name: string }
 
 const props = defineProps<{ user: User }>()
 const emit = defineEmits<{ logout: []; userUpdated: [user: User] }>()
@@ -131,7 +132,7 @@ async function showNodeQR(node: UserNode) {
     const share = await getNodeShare(node)
     qrURI.value = share.uri
     qrTitle.value = `${share.server_name} · ${share.proxy_name}`
-    qrSubtitle.value = share.protocol === 'vless' ? 'VLESS' : 'Shadowsocks 2022'
+    qrSubtitle.value = share.protocol === 'vless' ? 'VLESS' : share.protocol === 'hysteria2' ? 'Hysteria2' : 'Shadowsocks 2022'
     qrOpen.value = true
   })
 }
@@ -168,7 +169,7 @@ async function showRelayQR(relay: UserRelay) {
     const share = await getRelayShare(relay)
     qrURI.value = share.uri
     qrTitle.value = share.name
-    qrSubtitle.value = share.protocol === 'vless' ? 'VLESS · 中转' : 'Shadowsocks 2022 · 中转'
+    qrSubtitle.value = share.protocol === 'vless' ? 'VLESS · 中转' : share.protocol === 'hysteria2' ? 'Hysteria2 · 中转' : 'Shadowsocks 2022 · 中转'
     qrOpen.value = true
   })
 }
@@ -258,7 +259,7 @@ onMounted(async () => {
       <strong class="app-brand app-brand--portal">夕凪云</strong>
       <AccountMenu :user="props.user" @updated="emit('userUpdated', $event)" @logout="emit('logout')" />
     </header>
-    <n-alert v-if="error" type="error" class="page-alert">{{ error }}</n-alert>
+    <ErrorDialog v-model:message="error" />
     <div v-if="loading" class="loading-row"><n-spin size="small" /><span>正在加载…</span></div>
     <template v-else>
       <section>

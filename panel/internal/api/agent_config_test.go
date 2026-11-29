@@ -57,6 +57,31 @@ func TestAgentDesiredStateSeparatesSingboxAndChecksCapability(t *testing.T) {
 	}
 }
 
+func TestDecommissionIncludesSingboxPurgeForCapableAgent(t *testing.T) {
+	db, err := database.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	server, err := serverstore.NewService(db).Create(t.Context(), "decommission")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agents := agentcontrol.NewService(db, time.Now)
+	agent, err := agents.RegisterAgent(t.Context(), server.EnrollmentToken, "test", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setAgentCapabilities(t, db, server.ID, "vps-panel-agent", []string{agentcontrol.CapabilityProxyHysteria2})
+	if _, err := db.Exec(`UPDATE servers SET decommission_status = 'pending' WHERE id = ?`, server.ID); err != nil {
+		t.Fatal(err)
+	}
+	state, err := agents.GetDesiredState(t.Context(), agent.ID, server.ID)
+	if err != nil || !state.Decommission || !state.SupportsSingbox || !state.SingboxPurge || len(state.SingboxProxies) != 0 {
+		t.Fatalf("unexpected decommission state: %+v, %v", state, err)
+	}
+}
+
 func TestAgentPortHoppingRequiresDeclaredCapabilities(t *testing.T) {
 	db, err := database.Open(t.TempDir())
 	if err != nil {
@@ -139,6 +164,9 @@ func TestAgentHysteria2MigrationDesiredAndReceiptPreserveClients(t *testing.T) {
 	if err != nil || !pending.Hysteria2InventoryComplete || len(pending.Hysteria2Migrations) != 1 || pending.Hysteria2Migrations[0].RequestedVersion != mutation.Version || len(pending.SingboxProxies) != 1 {
 		t.Fatal("pending migration desired state is invalid")
 	}
+	if pending.XrayPurge || pending.SingboxPurge {
+		t.Fatal("pending migration purges a required kernel")
+	}
 	result := agentcontrol.ConfigResult{Version: pending.Version, Status: agentcontrol.ConfigSyncSuccess, Components: map[string]string{"xray": "success", "realm": "success", "china_firewall": "success", "hy2_instances": "success"}, Hysteria2Migrations: []agentcontrol.Hysteria2MigrationResult{{ProxyID: proxy.ID, RequestedVersion: mutation.Version, Status: "success"}}}
 	if err := agents.RecordConfigResult(t.Context(), agent.ID, server.ID, result); err != nil {
 		t.Fatal(err)
@@ -146,6 +174,18 @@ func TestAgentHysteria2MigrationDesiredAndReceiptPreserveClients(t *testing.T) {
 	confirmed, err := agents.GetDesiredState(t.Context(), agent.ID, server.ID)
 	if err != nil || len(confirmed.Hysteria2Migrations) != 0 || len(confirmed.Proxies) != 1 || len(confirmed.Proxies[0].Clients) != 1 || confirmed.Proxies[0].Clients[0] != oldClient {
 		t.Fatal("confirmed migration did not preserve the client")
+	}
+	if confirmed.XrayPurge || !confirmed.SingboxPurge {
+		t.Fatal("confirmed migration did not release the old kernel")
+	}
+	target = proxystore.KernelSingbox
+	_, reverseMutation, err := proxies.Update(t.Context(), proxy.ID, proxystore.UpdateInput{Kernel: &target})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reverse, err := agents.GetDesiredState(t.Context(), agent.ID, server.ID)
+	if err != nil || reverse.XrayPurge || reverse.SingboxPurge || len(reverse.Hysteria2Migrations) != 1 || reverse.Hysteria2Migrations[0].RequestedVersion != reverseMutation.Version {
+		t.Fatalf("reverse migration purges a required kernel: %v", err)
 	}
 }
 

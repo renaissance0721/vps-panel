@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from '../components/ErrorDialog.vue'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { NAlert, NButton, NCard, NEmpty, NInput, NInputNumber, NModal, NSpin, NSwitch, NTag } from 'naive-ui'
 import { api } from '../api/client'
@@ -19,6 +20,7 @@ const sources = ref<RemoteSource[]>([])
 const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
+const sourceError = ref('')
 const importNotice = ref('')
 const formOpen = ref(false)
 const editing = ref<RemoteSource | null>(null)
@@ -159,7 +161,8 @@ onUnmounted(() => {
 <template>
   <section class="subscription-section remote-subscriptions">
     <div class="section-heading"><span></span><n-button type="primary" @click="openForm()">添加机场订阅</n-button></div>
-    <n-alert v-if="error" type="error" closable @close="error = ''">{{ error }}</n-alert>
+    <ErrorDialog v-model:message="error" />
+    <ErrorDialog v-model:message="sourceError" />
     <n-alert v-if="importNotice" type="success" closable @close="importNotice = ''">{{ importNotice }}</n-alert>
     <div v-if="loading" class="loading-row"><n-spin size="small" />正在加载机场订阅…</div>
     <n-empty v-else-if="sources.length === 0" description="暂无机场订阅" />
@@ -173,7 +176,7 @@ onUnmounted(() => {
         <span>上传 {{ traffic(source.upload) }} · 下载 {{ traffic(source.download) }} · 总量 {{ traffic(source.total) }}</span>
         <span>到期：{{ expiry(source.expire) }}</span>
       </div>
-      <n-alert v-if="source.last_error" type="error">{{ source.last_error }}</n-alert>
+      <n-button v-if="source.last_error" size="small" text type="error" @click="sourceError = source.last_error">查看上次刷新报错</n-button>
       <n-alert v-if="source.warnings.length" type="warning">{{ source.warnings.join('；') }}</n-alert>
       <div class="remote-actions">
         <n-button size="small" :disabled="busy" @click="showNodes(source)">查看节点</n-button>
@@ -187,7 +190,7 @@ onUnmounted(() => {
     <n-modal v-model:show="formOpen" @after-leave="closeForm">
       <n-card class="client-form-card subscription-form-card" :title="editing ? '编辑机场订阅' : '添加机场订阅'" closable @close="closeForm">
         <form class="auth-form" @submit.prevent="save">
-          <n-alert v-if="formError" type="error">{{ formError }}</n-alert>
+          <ErrorDialog v-model:message="formError" />
           <label><span>名称</span><n-input v-model:value="name" maxlength="100" /></label>
           <label v-if="!editing"><span>来源类型</span><select v-model="mode" class="settings-input" :disabled="busy"><option value="url">订阅地址</option><option value="manual">手动导入文件</option></select></label>
           <template v-if="mode === 'url'">

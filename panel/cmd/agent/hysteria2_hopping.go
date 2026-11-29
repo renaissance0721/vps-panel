@@ -22,6 +22,7 @@ const (
 var (
 	errHoppingUnsupported = errors.New("Hysteria2 port hopping requires nftables and CAP_NET_ADMIN with inet NAT support")
 	errHoppingConflict    = errors.New("Hysteria2 port hopping conflicts with an existing UDP listener or unmanaged nftables table")
+	errHoppingConnected   = fmt.Errorf("%w: a connected UDP socket may receive traffic in the hopping range", errHoppingConflict)
 	errHoppingNATInspect  = fmt.Errorf("%w: cannot inspect existing NAT rules safely", errHoppingConflict)
 	errHoppingNATConflict = fmt.Errorf("%w: an existing NAT rule may redirect UDP in the hopping range", errHoppingConflict)
 	errHoppingApply       = errors.New("Hysteria2 port hopping nftables synchronization failed; existing rules were retained")
@@ -77,39 +78,33 @@ func (m *hy2HoppingManager) probe(ctx context.Context) [2]bool {
 }
 
 func checkHY2HoppingUDPListeners(rules []hy2HoppingRule) error {
+	return checkHY2HoppingUDPListenersWithRead(rules, os.ReadFile)
+}
+
+func checkHY2HoppingUDPListenersWithRead(rules []hy2HoppingRule, read func(string) ([]byte, error)) error {
 	if len(rules) == 0 {
 		return nil
 	}
-	readable := false
-	for _, path := range []string{"/proc/net/udp", "/proc/net/udp6"} {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		readable = true
-		for _, line := range strings.Split(string(data), "\n") {
-			fields := strings.Fields(line)
-			if len(fields) < 2 {
-				continue
-			}
-			_, portText, found := strings.Cut(fields[1], ":")
-			port, err := strconv.ParseUint(portText, 16, 16)
-			if !found || err != nil {
-				continue
-			}
-			for _, rule := range rules {
-				if int(port) >= rule.start && int(port) <= rule.end {
-					return errHoppingConflict
-				}
-			}
-		}
+	rows, err := readUDPListenerRows(read)
+	if err != nil {
+		return fmt.Errorf("%w: read UDP socket tables: %v", errHoppingUnsupported, err)
 	}
-	if !readable {
-		return errHoppingUnsupported
+	for _, row := range rows {
+		for _, rule := range rules {
+			if row.port < rule.start || row.port > rule.end {
+				continue
+			}
+			// A connected UDP socket can still receive traffic from its peer.
+			// /proc and conntrack cannot prove that it is only an outbound
+			// client or that it will not receive a future inbound flow.
+			if row.state == "01" {
+				return errHoppingConnected
+			}
+			return errHoppingConflict
+		}
 	}
 	return nil
 }
-
 func hy2HoppingRules(proxies []desiredProxy) ([]hy2HoppingRule, error) {
 	var rules []hy2HoppingRule
 	for _, proxy := range proxies {
@@ -405,9 +400,23 @@ func checkForeignNATRules(data []byte, ranges []hy2HoppingRule) error {
 			}
 			// Compatibility targets and transparent proxying may redirect
 			// packets without exposing a directly inspectable NAT statement.
-			if _, ok := expr["xt"]; ok {
-				nat = true
-				unknownPort = true
+			if raw, ok := expr["xt"]; ok {
+				var xt struct {
+					Type string `json:"type"`
+					Name string `json:"name"`
+				}
+				if json.Unmarshal(raw, &xt) != nil || xt.Name == "" {
+					nat, unknownPort = true, true
+				} else if xt.Type == "target" {
+					switch strings.ToUpper(xt.Name) {
+					case "ACCEPT", "DROP", "RETURN", "REJECT", "LOG", "NFLOG", "MARK", "CONNMARK", "CT", "NOTRACK", "TCPMSS", "CHECKSUM", "MASQUERADE", "SNAT":
+						// These targets do not redirect a packet's destination.
+					default:
+						nat, unknownPort = true, true
+					}
+				} else if xt.Type != "match" {
+					nat, unknownPort = true, true
+				}
 			}
 			if _, ok := expr["tproxy"]; ok {
 				nat = true

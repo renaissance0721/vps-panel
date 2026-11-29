@@ -45,6 +45,34 @@ func TestIsolatedFirewallOwnersDoNotClaimEachOthersRules(t *testing.T) {
 	}
 }
 
+func TestIPTablesFallbackReconcilesBothFamilies(t *testing.T) {
+	seen := map[string]bool{}
+	firewall := &proxyFirewall{
+		owner: "proxy",
+		lookPath: func(name string) (string, error) {
+			if name == "iptables" || name == "ip6tables" {
+				return name, nil
+			}
+			return "", errors.New("unavailable")
+		},
+		runCommand: func(_ context.Context, name string, args ...string) ([]byte, error) {
+			if len(args) > 0 && args[0] == "-S" {
+				return []byte("-P INPUT DROP\n"), nil
+			}
+			if len(args) > 0 && args[0] == "-I" {
+				seen[name] = true
+			}
+			return nil, nil
+		},
+	}
+	if err := firewall.reconcileRules(t.Context(), []firewallRule{{port: 443, protocol: "udp"}}); err != nil {
+		t.Fatal(err)
+	}
+	if !seen["iptables"] || !seen["ip6tables"] {
+		t.Fatalf("missing family: %v", seen)
+	}
+}
+
 func TestProxyFirewallIPTablesReconcileIsOwnedAndIdempotent(t *testing.T) {
 	managed := map[int]struct{}{80: {}, 443: {}}
 	mutations := make([][]string, 0)

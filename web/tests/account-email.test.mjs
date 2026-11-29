@@ -75,7 +75,7 @@ test('邮箱设置覆盖未绑定、待验证、已验证、密码确认、loadi
   assert.match(emailSource, /\/api\/account\/email\/resend[\s\S]*current_password/)
   assert.match(emailSource, /:loading="sending"/)
   assert.match(emailSource, /:loading="resending"/)
-  assert.match(emailSource, /v-if="error" type="error"/)
+  assert.match(emailSource, /<ErrorDialog v-model:message="error"/)
   assert.match(emailSource, /邮箱功能暂不可用/)
   assert.match(emailSource, /验证邮件已发送，请在 30 分钟内完成验证。/)
 })

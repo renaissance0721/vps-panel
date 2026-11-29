@@ -1,11 +1,11 @@
 <script setup lang="ts">
+import ErrorDialog from '../ErrorDialog.vue'
 import {
   toRefs,
 } from 'vue'
 import {
   NModal,
   NCard,
-  NAlert,
   NButton,
 } from 'naive-ui'
 import type {
@@ -56,9 +56,7 @@ const {
             @close="closeTrafficModal"
           >
             <form class="traffic-form" @submit.prevent="saveTrafficConfig">
-              <n-alert v-if="trafficFormError" type="error" class="form-alert">
-                {{ trafficFormError }}
-              </n-alert>
+              <ErrorDialog v-model:message="trafficFormError" />
               <label>
                 <span>月流量额度</span>
                 <div class="traffic-limit-input">

@@ -35,7 +35,7 @@ func (s *Service) ListClients(ctx context.Context, proxyID int64) ([]Client, err
 		 EXISTS(SELECT 1 FROM subscriber_clients WHERE client_id = clients.id),
 		 clients.created_at, clients.updated_at,
 		 proxies.name, proxies.server_id, servers.name, proxies.entry_host_mode, proxies.entry_host,
-		 proxies.protocol, proxies.config_json,
+		 proxies.protocol, proxies.kernel, proxies.config_json,
 		 (SELECT MIN(port) FROM client_relay_ports WHERE client_id = clients.id),
 		 (SELECT MAX(port) FROM client_relay_ports WHERE client_id = clients.id),
 		 (SELECT COUNT(*) FROM client_relay_ports WHERE client_id = clients.id),
@@ -280,7 +280,7 @@ func (s *Service) GetClient(ctx context.Context, id int64) (Client, error) {
 		 EXISTS(SELECT 1 FROM subscriber_clients WHERE client_id = clients.id),
 		 clients.created_at, clients.updated_at,
 		 proxies.name, proxies.server_id, servers.name, proxies.entry_host_mode, proxies.entry_host,
-		 proxies.protocol, proxies.config_json,
+		 proxies.protocol, proxies.kernel, proxies.config_json,
 		 (SELECT MIN(port) FROM client_relay_ports WHERE client_id = clients.id),
 		 (SELECT MAX(port) FROM client_relay_ports WHERE client_id = clients.id),
 		 (SELECT COUNT(*) FROM client_relay_ports WHERE client_id = clients.id),
@@ -314,7 +314,7 @@ func (s *Service) ListAssignedClients(ctx context.Context, userID int64) ([]Clie
 		 EXISTS(SELECT 1 FROM subscriber_clients WHERE client_id = clients.id),
 		 clients.created_at, clients.updated_at,
 		 proxies.name, proxies.server_id, servers.name, proxies.entry_host_mode, proxies.entry_host,
-		 proxies.protocol, proxies.config_json,
+		 proxies.protocol, proxies.kernel, proxies.config_json,
 		 (SELECT MIN(port) FROM client_relay_ports WHERE client_id = clients.id),
 		 (SELECT MAX(port) FROM client_relay_ports WHERE client_id = clients.id),
 		 (SELECT COUNT(*) FROM client_relay_ports WHERE client_id = clients.id),
@@ -658,7 +658,7 @@ func scanClient(row rowScanner) (Client, error) {
 		&value.TrafficResetMode, &value.TrafficResetWeekday,
 		&value.TrafficResetDay, &value.TrafficResetTime,
 		&effectiveEnabled, &subscriptionManaged, &createdAt, &updatedAt, &value.ProxyName, &value.ServerID, &value.ServerName,
-		&value.ProxyEntryHostMode, &value.ProxyEntryHost, &value.Protocol, &configJSON,
+		&value.ProxyEntryHostMode, &value.ProxyEntryHost, &value.Protocol, &value.Kernel, &configJSON,
 		&relayPortStart, &relayPortEnd, &value.UserRelayPortCount,
 		&xrayUplink, &xrayDownlink, &cycleUplink, &cycleDownlink,
 		&cycleStartedAt, &lastActivityAt, &metricsUpdatedAt,
@@ -717,7 +717,7 @@ func scanClient(row rowScanner) (Client, error) {
 
 func summarizeClient(value Client) ClientSummary {
 	return ClientSummary{
-		ID: value.ID, ProxyID: value.ProxyID, Name: value.Name, Protocol: value.Protocol,
+		ID: value.ID, ProxyID: value.ProxyID, Name: value.Name, Protocol: value.Protocol, Kernel: value.Kernel,
 		AssignedUserID: value.AssignedUserID, AssignedUsername: value.AssignedUsername,
 		BillingPeriodMonths: value.BillingPeriodMonths,
 		UserRelayPortStart:  value.UserRelayPortStart, UserRelayPortEnd: value.UserRelayPortEnd,
@@ -762,7 +762,7 @@ func getClientForMutation(ctx context.Context, tx *sql.Tx, id int64) (Client, in
 		 clients.effective_enabled_snapshot,
 		 EXISTS(SELECT 1 FROM subscriber_clients WHERE client_id = clients.id),
 		 clients.created_at, clients.updated_at,
-		 proxies.protocol, proxies.config_json, proxies.server_id, servers.decommission_status,
+		 proxies.protocol, proxies.kernel, proxies.config_json, proxies.server_id, servers.decommission_status,
 		 COALESCE(metrics.cycle_uplink_bytes, 0), COALESCE(metrics.cycle_downlink_bytes, 0)
 		 FROM clients JOIN proxies ON proxies.id = clients.proxy_id
 		 JOIN servers ON servers.id = proxies.server_id
@@ -772,7 +772,7 @@ func getClientForMutation(ctx context.Context, tx *sql.Tx, id int64) (Client, in
 		&value.ID, &value.ProxyID, &value.Name, &credentialJSON, &udp443, &enabled,
 		&expiresAt, &trafficLimit, &value.TrafficResetMode, &value.TrafficResetWeekday,
 		&value.TrafficResetDay, &value.TrafficResetTime,
-		&effectiveEnabled, &subscriptionManaged, &createdAt, &updatedAt, &value.Protocol, &configJSON, &serverID, &decommissionStatus,
+		&effectiveEnabled, &subscriptionManaged, &createdAt, &updatedAt, &value.Protocol, &value.Kernel, &configJSON, &serverID, &decommissionStatus,
 		&cycleUplink, &cycleDownlink,
 	)
 	if errors.Is(err, sql.ErrNoRows) {

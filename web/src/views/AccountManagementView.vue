@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from '../components/ErrorDialog.vue'
 import { onMounted, onUnmounted, ref } from 'vue'
 import {
   NAlert,
@@ -99,7 +100,7 @@ onUnmounted(() => {
 
 <template>
   <div class="account-management">
-    <n-alert v-if="error" class="page-alert" type="error">{{ error }}</n-alert>
+    <ErrorDialog v-model:message="error" />
     <div v-if="loading" class="loading-row"><n-spin size="small" /><span>正在加载账号列表…</span></div>
     <n-card v-else title="账号列表" :bordered="true">
       <n-empty v-if="accounts.length === 0" description="暂无账号" />

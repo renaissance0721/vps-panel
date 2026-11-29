@@ -53,7 +53,7 @@ func renderRemoteMihomo(node ResolvedSubscriptionNode) (*yaml.Node, error) {
 	keys := map[string][]string{
 		"vless":     {"type", "security", "encryption", "flow", "sni", "fp", "pbk", "sid", "alpn", "path", "host", "serviceName", "allowInsecure"},
 		"trojan":    {"type", "security", "sni", "peer", "fp", "alpn", "path", "host", "serviceName", "allowInsecure"},
-		"hysteria2": {"sni", "insecure", "obfs", "obfs-password"},
+		"hysteria2": {"sni", "insecure", "skip-cert-verify", "udp", "up", "down", "mport", "obfs", "obfs-password"},
 		"tuic":      {"sni", "alpn", "allowInsecure", "congestion_control", "udp_relay_mode"},
 	}
 	for _, k := range keys[node.Protocol] {
@@ -63,6 +63,15 @@ func renderRemoteMihomo(node ResolvedSubscriptionNode) (*yaml.Node, error) {
 		if !allowed[k] {
 			return nil, ErrRemoteUnsupported
 		}
+	}
+	if mport := q.Get("mport"); mport != "" {
+		if ports != "" {
+			return nil, ErrRemoteUnsupported
+		}
+		if _, ok := validateRemoteHysteriaPorts(mport); !ok {
+			return nil, ErrRemoteUnsupported
+		}
+		ports = mport
 	}
 	port := 443
 	if u.Port() != "" {
@@ -134,8 +143,11 @@ func renderRemoteMihomo(node ResolvedSubscriptionNode) (*yaml.Node, error) {
 		}
 		m["cipher"], m["password"] = user, pass
 	case "trojan", "hysteria2":
-		if pass != "" || (node.Protocol == "trojan" && user == "") {
+		if (node.Protocol == "trojan" && (pass != "" || user == "")) || (node.Protocol == "hysteria2" && user == "") {
 			return nil, ErrRemoteUnsupported
+		}
+		if node.Protocol == "hysteria2" && pass != "" {
+			user += ":" + pass
 		}
 		m["password"] = user
 	case "tuic":
@@ -187,6 +199,12 @@ func renderRemoteMihomo(node ResolvedSubscriptionNode) (*yaml.Node, error) {
 		m["alpn"] = strings.Split(q.Get("alpn"), ",")
 	}
 	insecure := q.Get("insecure")
+	if q.Get("skip-cert-verify") != "" {
+		if insecure != "" {
+			return nil, ErrRemoteUnsupported
+		}
+		insecure = q.Get("skip-cert-verify")
+	}
 	if q.Get("allowInsecure") != "" {
 		if insecure != "" {
 			return nil, ErrRemoteUnsupported
@@ -203,6 +221,20 @@ func renderRemoteMihomo(node ResolvedSubscriptionNode) (*yaml.Node, error) {
 			}
 		}
 		m["skip-cert-verify"] = b
+	}
+	if node.Protocol == "hysteria2" {
+		if raw := q.Get("udp"); raw != "" {
+			value, e := strconv.ParseBool(raw)
+			if e != nil {
+				return nil, ErrRemoteUnsupported
+			}
+			m["udp"] = value
+		}
+		for _, key := range []string{"up", "down"} {
+			if value := q.Get(key); value != "" {
+				m[key] = value
+			}
+		}
 	}
 	network := q.Get("type")
 	if network == "" {
@@ -298,7 +330,7 @@ func remoteYAMLURI(node ResolvedSubscriptionNode) (string, error) {
 		"vless":     {"uuid", "tls", "servername", "flow", "client-fingerprint", "reality-opts", "network"},
 		"ss":        {"cipher", "password"},
 		"trojan":    {"password", "sni", "network"},
-		"hysteria2": {"password", "sni", "obfs", "obfs-password", "ports"},
+		"hysteria2": {"password", "sni", "obfs", "obfs-password", "ports", "skip-cert-verify", "up", "down"},
 		"tuic":      {"uuid", "password", "sni", "congestion-controller", "udp-relay-mode"},
 	}
 	keys, ok := protocolKeys[node.Protocol]
@@ -334,18 +366,29 @@ func remoteYAMLURI(node ResolvedSubscriptionNode) (string, error) {
 	if strings.ContainsAny(host, "[]") || (strings.Contains(host, ":") && net.ParseIP(host) == nil) {
 		return "", ErrRemoteUnsupported
 	}
-	if _, ok := m["udp"]; ok {
+	if _, ok := m["udp"]; ok && node.Protocol != "hysteria2" {
 		return "", ErrRemoteUnsupported
 	}
 	if network := str("network"); network != "" && network != "tcp" {
 		return "", ErrRemoteUnsupported
 	}
 	u := url.URL{Scheme: node.Protocol, Host: net.JoinHostPort(host, strconv.Itoa(port)), Fragment: node.Name}
-	if node.Protocol == "hysteria2" && str("ports") != "" {
-		if _, ok := validateRemoteHysteriaPorts(str("ports")); !ok {
+	ports := str("ports")
+	if raw, ok := m["ports"].(int); ok {
+		ports = strconv.Itoa(raw)
+	}
+	if raw, exists := m["ports"]; exists {
+		switch raw.(type) {
+		case string, int:
+		default:
 			return "", ErrRemoteUnsupported
 		}
-		u.Host = net.JoinHostPort(host, str("ports"))
+	}
+	if node.Protocol == "hysteria2" && ports != "" {
+		if _, ok := validateRemoteHysteriaPorts(ports); !ok {
+			return "", ErrRemoteUnsupported
+		}
+		u.Host = net.JoinHostPort(host, ports)
 	}
 	q := url.Values{}
 	switch node.Protocol {
@@ -428,6 +471,29 @@ func remoteYAMLURI(node ResolvedSubscriptionNode) (string, error) {
 			}
 			q.Set("obfs", str("obfs"))
 			q.Set("obfs-password", str("obfs-password"))
+		}
+		if node.Protocol == "hysteria2" {
+			for _, key := range []string{"udp", "skip-cert-verify"} {
+				if raw, exists := m[key]; exists {
+					value, ok := raw.(bool)
+					if !ok {
+						return "", ErrRemoteUnsupported
+					}
+					q.Set(key, strconv.FormatBool(value))
+				}
+			}
+			for _, key := range []string{"up", "down"} {
+				if raw, exists := m[key]; exists {
+					switch value := raw.(type) {
+					case string:
+						q.Set(key, value)
+					case int:
+						q.Set(key, strconv.Itoa(value))
+					default:
+						return "", ErrRemoteUnsupported
+					}
+				}
+			}
 		}
 	case "tuic":
 		if str("uuid") == "" || str("password") == "" {
@@ -562,7 +628,7 @@ func renderRemoteShadowrocket(node ResolvedSubscriptionNode) (string, error) {
 }
 
 func remoteStringFieldsValid(values map[string]any) bool {
-	for _, key := range []string{"name", "type", "server", "uuid", "password", "cipher", "servername", "sni", "flow", "network", "client-fingerprint", "obfs", "obfs-password", "congestion-controller", "udp-relay-mode", "ports"} {
+	for _, key := range []string{"name", "type", "server", "uuid", "password", "cipher", "servername", "sni", "flow", "network", "client-fingerprint", "obfs", "obfs-password", "congestion-controller", "udp-relay-mode"} {
 		if value, exists := values[key]; exists {
 			if _, ok := value.(string); !ok {
 				return false

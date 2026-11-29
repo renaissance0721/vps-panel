@@ -457,7 +457,7 @@ test('个人订阅可添加远程整源和单节点，并展示预览错误', as
     editor(current)
     current.personalPreviewError.value = state.personalPreviewError.value
   }, { role: 'vip' })
-  assert.match(html, /预览 Shadowrocket<\/button><\/div>\s*<section[^>]*role="alert"[^>]*>(?:<!--.*?-->)*远程节点参数不兼容/)
+  assert.match(html, /class="error-dialog"[\s\S]*远程节点参数不兼容[\s\S]*复制报错/)
 
   shadowrocket = { ok: true, status: 200, json: async () => ({ conf: '  ' }) }
   await state.previewPersonal('shadowrocket')

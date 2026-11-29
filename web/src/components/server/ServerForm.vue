@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from '../ErrorDialog.vue'
 import { toRefs } from 'vue'
 import { NAlert, NButton, NCard, NInput, NModal, NSelect, NSwitch } from 'naive-ui'
 import type { ServersViewState } from '../../composables/useServers'
@@ -50,7 +51,7 @@ const {
   >
     <n-card class="server-create-modal-card" title="新增服务器" :bordered="false" closable @close="closeCreateServerModal">
       <form class="server-create-form" @submit.prevent="createServerRecord">
-        <n-alert v-if="createServerFormError" type="error" class="form-alert">{{ createServerFormError }}</n-alert>
+        <ErrorDialog v-model:message="createServerFormError" />
 
         <fieldset class="server-create-section">
           <legend>基本信息</legend>

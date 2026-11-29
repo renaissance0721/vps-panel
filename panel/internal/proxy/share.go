@@ -39,6 +39,7 @@ type ClientShare struct {
 type ShareEndpoint struct {
 	Address string
 	Port    int
+	Relay   bool // A relay forwards its own port, not the target's hopping range.
 }
 
 type ShareOptions struct {
@@ -77,7 +78,7 @@ func (s *Service) getClientShare(ctx context.Context, id int64, endpoint *ShareE
 		 clients.effective_enabled_snapshot,
 		 EXISTS(SELECT 1 FROM subscriber_clients WHERE client_id = clients.id),
 		 clients.created_at, clients.updated_at,
-		 proxies.name, proxies.protocol, proxies.listen_family, proxies.listen_port, proxies.entry_host_mode, proxies.entry_host,
+		 proxies.name, proxies.protocol, proxies.kernel, proxies.listen_family, proxies.listen_port, proxies.entry_host_mode, proxies.entry_host,
 		 proxies.config_json, COALESCE(system_info.public_ipv4, ''), COALESCE(system_info.public_ipv6, ''), COALESCE(system_info.ipv6, '[]')
 		 FROM clients
 		 JOIN proxies ON proxies.id = clients.proxy_id
@@ -88,7 +89,7 @@ func (s *Service) getClientShare(ctx context.Context, id int64, endpoint *ShareE
 		&value.ID, &value.ProxyID, &value.Name, &credentialJSON, &clientUDP443, &enabled,
 		&expiresAt, &trafficLimit, &value.TrafficResetMode, &value.TrafficResetWeekday,
 		&value.TrafficResetDay, &value.TrafficResetTime,
-		&effectiveEnabled, &subscriptionManaged, &createdAt, &updatedAt, &proxyName, &protocol, &listenFamily, &listenPort, &entryHostMode, &entryHost, &configJSON, &publicIPv4, &publicIPv6, &ipv6JSON,
+		&effectiveEnabled, &subscriptionManaged, &createdAt, &updatedAt, &proxyName, &protocol, &value.Kernel, &listenFamily, &listenPort, &entryHostMode, &entryHost, &configJSON, &publicIPv4, &publicIPv6, &ipv6JSON,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ClientShare{}, ErrClientNotFound
@@ -168,7 +169,7 @@ func (s *Service) getClientShare(ctx context.Context, id int64, endpoint *ShareE
 		share.URI = buildShadowsocksURI(share)
 	case ProtocolHysteria2:
 		share.ObfsPassword = config.Hysteria2.ObfsPassword
-		if endpoint == nil && config.Hysteria2.PortHoppingEnabled {
+		if (endpoint == nil || !endpoint.Relay) && config.Hysteria2.PortHoppingEnabled {
 			share.Hysteria2Ports = strconv.Itoa(config.Hysteria2.PortHoppingStart)
 			if config.Hysteria2.PortHoppingStart != config.Hysteria2.PortHoppingEnd {
 				share.Hysteria2Ports = fmt.Sprintf("%d-%d", config.Hysteria2.PortHoppingStart, config.Hysteria2.PortHoppingEnd)

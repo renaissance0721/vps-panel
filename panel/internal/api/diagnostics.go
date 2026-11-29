@@ -189,12 +189,18 @@ func filterAgentDiagnosticChecks(
 	for _, check := range checks {
 		var name string
 		switch check.Code {
+		case "hy2.service":
+			if check.ResourceID == nil {
+				filtered = append(filtered, check)
+				continue
+			}
+			name = proxyNames[*check.ResourceID]
 		case "xray.service", "xray.config", "realm.service", "diagnostic.truncated":
 			if check.ResourceID == nil {
 				filtered = append(filtered, check)
 			}
 			continue
-		case "xray.listener", "tls.certificate":
+		case "xray.listener", "tls.certificate", "hy2.config", "hy2.listener":
 			if check.ResourceID == nil {
 				continue
 			}
@@ -210,7 +216,11 @@ func filterAgentDiagnosticChecks(
 		if name == "" {
 			continue
 		}
-		check.Label = name
+		if strings.HasPrefix(check.Code, "hy2.") && check.Label != "" {
+			check.Label = diagnostic.SafeText(name+" · "+check.Label, diagnostic.MaxLabelBytes)
+		} else {
+			check.Label = name
+		}
 		filtered = append(filtered, check)
 	}
 	return filtered

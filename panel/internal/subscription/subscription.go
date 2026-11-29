@@ -160,7 +160,7 @@ func (s *Service) subscriptionDataForUser(ctx context.Context, userID int64, mut
 			share, err = s.proxies.GetClientShareWithOptions(ctx, node.clientID, options)
 		} else if (node.mode == NodeModeDirect || node.mode == NodeModeRelay) && node.entryAddress != "" && node.entryPort > 0 {
 			share, err = s.proxies.GetClientShareAtEndpointWithOptions(ctx, node.clientID, proxystore.ShareEndpoint{
-				Address: node.entryAddress, Port: node.entryPort,
+				Address: node.entryAddress, Port: node.entryPort, Relay: node.mode == NodeModeRelay,
 			}, options)
 		} else {
 			return SubscriptionData{}, mutations, ErrSubscriptionUnavailable

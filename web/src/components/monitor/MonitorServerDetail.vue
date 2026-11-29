@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import ErrorDialog from '../ErrorDialog.vue'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
-import { NAlert, NButton, NCard, NEmpty, NModal, NSpin } from 'naive-ui'
+import { NButton, NCard, NEmpty, NModal, NSpin } from 'naive-ui'
 import type { ServerRecord } from '../../types/server'
 import type { LatencyHours } from '../../types/monitor'
 import { formatBytes, formatUptime, statusLabel } from '../../server'
@@ -60,6 +61,7 @@ watch([() => props.server.id, () => props.show, hours, supported, () => props.se
         <dl class="monitor-basic-info"><div v-for="[label, value] in fields" :key="label"><dt>{{ label }}</dt><dd>{{ value }}</dd></div></dl>
       </section>
       <section class="monitor-latency-section" aria-label="网络延迟">
+        <ErrorDialog v-model:message="error" />
         <div class="monitor-latency-heading"><h3>网络延迟</h3><n-button v-if="role === 'admin'" size="small" :disabled="!!server.archived_at || !!server.decommission_status" @click="assignmentEditorOpen = true">编辑监测</n-button></div>
         <div class="monitor-range-actions">
           <div role="group" aria-label="延迟时间范围"><n-button v-for="range in rangeOptions" :key="range" size="small" :type="hours === range ? 'primary' : 'default'" :aria-pressed="hours === range" @click="hours = range">{{ range }} 小时</n-button></div>
@@ -67,7 +69,7 @@ watch([() => props.server.id, () => props.show, hours, supported, () => props.se
         </div>
         <n-empty v-if="!supported" description="当前 Agent 不支持延迟探测" />
         <n-spin v-else-if="loading" description="正在加载延迟历史…" class="monitor-history-loading" />
-        <n-alert v-else-if="error" type="error" title="无法加载延迟历史">{{ error }} <n-button size="small" @click="refresh">重试</n-button></n-alert>
+        <n-empty v-else-if="!history" description="延迟历史不可用，请刷新重试" />
         <template v-else-if="history">
           <div class="monitor-probe-overview" aria-label="探测摘要">
             <n-empty v-if="!history.tasks.length" description="尚未分配延迟探测任务" />

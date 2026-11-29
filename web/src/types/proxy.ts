@@ -118,6 +118,7 @@ export type ProxyRecord = {
 export type ClientShare = {
   client: ClientRecord
   proxy_name: string
+  hysteria2_ports?: string
   address: string
   port: number
   protocol: ProxyProtocol

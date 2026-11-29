@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from '../ErrorDialog.vue'
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { NAlert, NButton, NCard, NCheckbox, NEmpty, NInput, NModal, NSpin, NTag } from 'naive-ui'
 import type { ServerRecord } from '../../types/server'
@@ -66,7 +67,8 @@ async function submit() {
         <p class="monitor-assignment-help">选择这台服务器需要执行的延迟探测任务。</p>
         <n-alert v-if="unavailable" type="warning">服务器已归档或正在退役，不能修改监测设置。</n-alert>
         <n-alert v-else-if="server.status !== 'online'" type="info">服务器当前离线，设置将在 Agent 下次连接后生效。</n-alert>
-        <n-alert v-if="error" type="error" class="monitor-probe-error">{{ error }}<n-button v-if="!loaded && !loading" size="small" attr-type="button" @click="reload">重试</n-button></n-alert>
+        <ErrorDialog v-model:message="error" />
+        <n-button v-if="!loaded && !loading" size="small" attr-type="button" @click="reload">重试</n-button>
         <n-spin v-if="loading" description="正在加载监测设置…" class="monitor-history-loading" />
         <template v-else-if="loaded">
           <n-input v-model:value="search" placeholder="搜索地区、运营商或目标" aria-label="搜索地区、运营商或目标" clearable :disabled="saving" />

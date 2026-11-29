@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from '../components/ErrorDialog.vue'
 import { onUnmounted, computed, onMounted, ref, useId, watch } from 'vue'
 import { NAlert, NButton, NCard, NEmpty, NInput, NInputNumber, NModal, NRadio, NRadioGroup, NSpin, NSwitch, NTag } from 'naive-ui'
 import { api } from '../api/client'
@@ -277,6 +278,9 @@ const subscriptionLinkTarget = ref<SubscriptionLinks | null>(null)
 const subscriptionLinkFormat = ref<SubscriptionLinkFormat>('auto')
 const subscriptionLinkCopied = ref(false)
 const subscriptionLinkError = ref('')
+watch(() => props.currentTab, () => {
+  for (const value of [error, nodeFormError, planFormError, routingFormError, templateFormError, userFormError, personalFormError, personalPreviewError, subscriptionLinkError]) value.value = ''
+})
 const subscriptionQR = ref<SubscriptionLinks | null>(null)
 const subscriptionQROpen = ref(false)
 const personalSourceTypes: PersonalSource['source_type'][] = ['proxy', 'relay', 'landing', 'remote_source', 'remote_node']
@@ -1686,7 +1690,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <n-alert v-if="error" class="page-alert" type="error" closable @close="error = ''">{{ error }}</n-alert>
+  <ErrorDialog v-model:message="error" />
   <div class="subscription-tabs" role="tablist">
     <n-button v-for="tab in tabs" :key="tab.id" :type="currentTab === tab.id ? 'primary' : 'default'" @click="emit('selectTab', tab.id)">{{ tab.label }}</n-button>
   </div>
@@ -1846,7 +1850,7 @@ onUnmounted(() => {
   </section>
 
   <n-modal v-model:show="personalModalOpen" :mask-closable="!personalShadowrocketDirty && !busy" :close-on-esc="!personalShadowrocketDirty && !busy"><n-card class="client-form-card subscription-form-card personal-subscription-form-card" :title="editingPersonal ? '编辑个人订阅' : '新增个人订阅'" closable @close="closePersonalEditor"><form class="auth-form" novalidate @submit.prevent="savePersonal">
-    <n-alert v-if="personalFormError" type="error" closable @close="personalFormError = ''">{{ personalFormError }}</n-alert>
+    <ErrorDialog v-model:message="personalFormError" />
     <h3>基本信息</h3>
     <label><span>名称</span><n-input v-model:value="personalName" maxlength="100" /></label>
     <label><span>订阅标题</span><n-input v-model:value="personalTitle" maxlength="100" /><small class="form-help">留空时使用个人订阅名称。</small></label>
@@ -1947,7 +1951,7 @@ onUnmounted(() => {
     />
     <p class="form-help">预览使用已保存的订阅配置；更改后请先保存。转换不兼容时会显示错误，Base64 也可能因节点格式无法转换而失败。预览内容包含节点凭据，请妥善保管。</p>
     <div class="modal-actions"><n-button attr-type="button" :disabled="!editingPersonal || !!personalPreviewLoading" :loading="personalPreviewLoading === 'mihomo'" @click="previewPersonal('mihomo')">预览 Mihomo</n-button><n-button attr-type="button" :disabled="!editingPersonal || !!personalPreviewLoading" :loading="personalPreviewLoading === 'shadowrocket'" @click="previewPersonal('shadowrocket')">预览 Shadowrocket</n-button></div>
-    <n-alert v-if="personalPreviewError" type="error" role="alert" closable @close="personalPreviewError = ''">{{ personalPreviewError }}</n-alert>
+    <ErrorDialog v-model:message="personalPreviewError" />
     <div class="modal-actions"><n-button @click="closePersonalEditor">取消</n-button><n-button type="primary" attr-type="submit" :loading="busy" :disabled="busy">保存</n-button></div>
   </form></n-card></n-modal>
 
@@ -1960,7 +1964,7 @@ onUnmounted(() => {
 
   <n-modal v-model:show="subscriptionLinkModalOpen"><n-card class="personal-link-modal-card" title="复制订阅链接" closable @close="subscriptionLinkModalOpen = false">
     <form class="auth-form" @submit.prevent="copySubscriptionLink">
-      <n-alert v-if="subscriptionLinkError" type="error">{{ subscriptionLinkError }}</n-alert>
+      <ErrorDialog v-model:message="subscriptionLinkError" />
       <span id="personal-link-format-label">订阅格式</span>
       <n-radio-group v-model:value="subscriptionLinkFormat" class="personal-link-formats" aria-labelledby="personal-link-format-label" @update:value="subscriptionLinkCopied = false; subscriptionLinkError = ''">
         <n-radio value="auto">Auto</n-radio>
@@ -2009,7 +2013,7 @@ onUnmounted(() => {
   </n-card></n-modal>
 
   <n-modal v-model:show="routingModalOpen" :mask-closable="false" :close-on-esc="false"><n-card class="client-form-card subscription-form-card" :title="editingRoutingPreset ? '编辑分流方案' : '新增分流方案'" closable @close="closeRoutingEditor"><form class="auth-form" @submit.prevent="saveRoutingPreset">
-    <n-alert v-if="routingFormError" type="error" closable @close="routingFormError = ''">{{ routingFormError }}</n-alert>
+    <ErrorDialog v-model:message="routingFormError" />
     <label><span>名称</span><n-input v-model:value="routingName" maxlength="100" :disabled="routingEditorMode === 'ini' && Boolean(editingRoutingPreset)" /></label>
     <div class="switch-row"><span>启用方案</span><n-switch v-model:value="routingEnabled" :disabled="Boolean(editingRoutingPreset?.is_default) || (routingEditorMode === 'ini' && Boolean(editingRoutingPreset))" /></div>
     <div class="modal-actions"><n-button attr-type="button" :type="routingEditorMode === 'visual' ? 'primary' : 'default'" @click="switchRoutingEditor('visual')">可视编辑</n-button><n-button attr-type="button" :type="routingEditorMode === 'ini' ? 'primary' : 'default'" @click="switchRoutingEditor('ini')">INI 编辑</n-button></div>
@@ -2067,7 +2071,7 @@ onUnmounted(() => {
   </form></n-card></n-modal>
 
   <n-modal v-model:show="templateModalOpen"><n-card class="client-form-card subscription-form-card" :title="editingTemplate ? '编辑客户端模板' : '新增客户端模板'" closable @close="templateModalOpen = false"><form class="auth-form" @submit.prevent="saveTemplate">
-    <n-alert v-if="templateFormError" type="error" closable @close="templateFormError = ''">{{ templateFormError }}</n-alert>
+    <ErrorDialog v-model:message="templateFormError" />
     <label><span>模板类型</span><select v-model="templateType" class="settings-input" :disabled="Boolean(editingTemplate)" @change="resetTemplateContent"><option value="mihomo">Mihomo</option><option value="shadowrocket">Shadowrocket</option></select></label>
     <label><span>名称</span><n-input v-model:value="templateName" maxlength="100" /></label>
     <div class="switch-row"><span>启用模板</span><n-switch v-model:value="templateEnabled" /></div>
@@ -2076,7 +2080,7 @@ onUnmounted(() => {
   </form></n-card></n-modal>
 
   <n-modal v-model:show="nodeModalOpen"><n-card class="client-form-card" :title="editingNode ? '编辑发布节点' : '新增发布节点'" closable @close="nodeModalOpen = false"><form class="auth-form" @submit.prevent="saveNode">
-    <n-alert v-if="nodeFormError" type="error" closable @close="nodeFormError = ''">{{ nodeFormError }}</n-alert>
+    <ErrorDialog v-model:message="nodeFormError" />
     <label><span>发布名称</span><n-input v-model:value="nodeName" maxlength="100" /></label>
     <template v-if="!editingNode">
       <label><span>模式</span><select v-model="nodeMode" class="settings-input" @change="resetNodeEndpointForMode"><option value="direct">单一节点</option><option value="relay">中转 + 落地</option></select></label>
@@ -2106,7 +2110,7 @@ onUnmounted(() => {
   </form></n-card></n-modal>
 
   <n-modal v-model:show="planModalOpen"><n-card class="client-form-card subscription-form-card" :title="editingPlan ? '编辑共享订阅' : '新增共享订阅'" closable @close="planModalOpen = false"><form class="auth-form" novalidate @submit.prevent="savePlan">
-    <n-alert v-if="planFormError" type="error" closable @close="planFormError = ''">{{ planFormError }}</n-alert>
+    <ErrorDialog v-model:message="planFormError" />
     <label><span>共享订阅名称</span><n-input v-model:value="planName" maxlength="100" /></label>
     <label><span>订阅显示名称</span><n-input v-model:value="planSubscriptionTitle" maxlength="100" /><small class="form-help">客户端导入订阅后显示的名称。留空则使用共享订阅名称。</small></label>
     <label><span>流量额度（GiB，留空不限）</span><input v-model="planTrafficGiB" class="settings-input" type="number" min="0" step="any" /></label>
@@ -2128,7 +2132,7 @@ onUnmounted(() => {
   </form></n-card></n-modal>
 
   <n-modal v-if="selectedUser" v-model:show="userModalOpen"><n-card class="subscription-form-card subscriber-detail-card" title="订阅用户" closable @close="userModalOpen = false"><form class="auth-form" @submit.prevent="saveUser">
-    <n-alert v-if="userFormError" type="error" closable @close="userFormError = ''">{{ userFormError }}</n-alert>
+    <ErrorDialog v-model:message="userFormError" />
     <strong>{{ selectedUser.username }}</strong>
     <div class="subscriber-summary">
       <div><span>状态</span><strong>{{ statusLabels[selectedUser.status] ?? selectedUser.status }}</strong></div>

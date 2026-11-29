@@ -51,6 +51,8 @@ The implementation must match the value saved at registration. A legacy record w
 - Metrics: WebSocket `metrics` reports CPU, memory, disk, uptime, and network counters.
 - Client traffic: `POST /api/agent/traffic` reports per-client uplink and downlink counters.
 - Diagnostics: an Agent declaring `diagnostics_v1` can receive `diagnostic_request` and reply with `diagnostic_result`. The Panel uses capabilities from the current online connection, not stale stored metadata.
+
+  Isolated Hysteria2 instances report read-only `hy2.service`, `hy2.config`, and UDP `hy2.listener` checks with the proxy ID; the shared Xray checks apply to its own non-isolated configuration.
 - Upgrade: `agent_upgrade` requests an eligible Agent upgrade. `POST /api/agent/upgrade/result` accepts `version`, `status: "failed"`, and `message` for failure reporting; successful completion is detected when the Agent reconnects with the requested target version.
 
 An Agent must ignore unknown WebSocket message types so that the protocol can gain additive messages without breaking older implementations.
@@ -113,6 +115,10 @@ Official automatic upgrade is available to an identified v1 Agent only when `imp
 `managed_runtime_purge` and `self_decommission` require explicit declarations by an identified API v1 Agent; Legacy compatibility does not imply either capability.
 
 For normal desired state, `xray.purge` / `realm.purge` is true when the Server has no corresponding Proxy / Relay rows. Disabled rows still count: a disabled configuration requests stopping the service without purging its managed runtime. An Agent supporting purge must remove only resources owned by this project, not unrelated installations or firewall rules.
+
+Pending Hysteria2 migrations keep `purge` false for both their source and target kernels until the Panel records the result.
+
+For decommission, an Agent declaring `proxy.hysteria2.singbox` also receives a disabled `singbox` state with `purge=true` and an empty proxy list.
 
 Normal Server removal requires both capabilities and sets `decommission=true`, `block_china_inbound=false`, both runtime `enabled` flags to false, both `purge` flags to true, and empty `proxies` / `relays` lists. The official Agent cleans managed runtimes, firewall resources and managed ACME data, then prepares self-uninstallation. It reports the matching desired-state version through the existing config-result endpoint before activating self-uninstallation. Only a successful matching result archives the Server and revokes its Agent credentials; a failed result leaves the operation failed and the credentials available for retry. Force removal does not confirm remote cleanup.
 

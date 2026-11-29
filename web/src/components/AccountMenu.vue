@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from './ErrorDialog.vue'
 import { computed, onUnmounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NDropdown, NInput, NModal, NSpin, type DropdownOption } from 'naive-ui'
 import { api, APIError } from '../api/client'
@@ -230,6 +231,9 @@ async function requestPasswordReset() {
 </script>
 
 <template>
+  <ErrorDialog v-if="renameOpen || passwordOpen" v-model:message="formError" />
+  <ErrorDialog v-if="resetOpen && resetMode === 'email'" v-model:message="resetEmailError" />
+  <ErrorDialog v-if="resetOpen && resetMode === 'admin'" v-model:message="resetError" />
   <div class="account-menu">
     <n-dropdown trigger="click" :options="menuOptions" @select="handleSelect">
       <n-button class="account-avatar-button" circle secondary aria-label="账户菜单">
@@ -241,7 +245,6 @@ async function requestPasswordReset() {
   <n-modal v-model:show="renameOpen">
     <n-card class="account-modal-card" title="更改用户名" closable @close="renameOpen = false">
       <form class="auth-form" @submit.prevent="renameAccount">
-        <n-alert v-if="formError" type="error">{{ formError }}</n-alert>
         <label><span>新用户名</span><n-input v-model:value="newUsername" maxlength="64" :input-props="{ autocomplete: 'username' }" /></label>
         <label><span>当前密码</span><n-input v-model:value="renamePassword" type="password" show-password-on="click" :input-props="{ autocomplete: 'current-password' }" /></label>
         <div class="modal-actions"><n-button @click="renameOpen = false">取消</n-button><n-button type="primary" attr-type="submit" :loading="busy">保存</n-button></div>
@@ -252,7 +255,6 @@ async function requestPasswordReset() {
   <n-modal v-model:show="passwordOpen">
     <n-card class="account-modal-card" title="更改密码" closable @close="passwordOpen = false">
       <form class="auth-form" @submit.prevent="changePassword">
-        <n-alert v-if="formError" type="error">{{ formError }}</n-alert>
         <n-alert v-if="formStatus" type="success">{{ formStatus }}</n-alert>
         <label><span>当前密码</span><n-input v-model:value="currentPassword" type="password" show-password-on="click" :input-props="{ autocomplete: 'current-password' }" /></label>
         <label><span>新密码</span><n-input v-model:value="newPassword" type="password" show-password-on="click" :input-props="{ autocomplete: 'new-password' }" /></label>
@@ -272,7 +274,6 @@ async function requestPasswordReset() {
       <form v-if="resetMode === 'email'" class="auth-form" @submit.prevent="sendPasswordResetEmail">
         <div v-if="resetEmailLoading" class="loading-row"><n-spin size="small" /><span>正在加载邮箱状态…</span></div>
         <template v-else>
-          <n-alert v-if="resetEmailError" type="error">{{ resetEmailError }}</n-alert>
           <n-alert v-if="resetEmailMessage" type="success">{{ resetEmailMessage }}</n-alert>
           <n-alert v-if="resetEmailStatus && !resetEmailStatus.available" type="warning">邮箱找回暂不可用：{{ resetEmailStatus.unavailable_reason || '管理员尚未启用邮件服务' }}。可使用管理员审核方式。</n-alert>
           <template v-if="hasVerifiedResetEmail">
@@ -288,7 +289,6 @@ async function requestPasswordReset() {
       </form>
       <form v-else class="auth-form" @submit.prevent="requestPasswordReset">
         <n-alert type="info">忘记当前密码时可提交重置申请。管理员审核通过后，新密码才会生效。</n-alert>
-        <n-alert v-if="resetError" type="error">{{ resetError }}</n-alert>
         <n-alert v-if="resetStatus" type="success">{{ resetStatus }}</n-alert>
         <label><span>新密码</span><n-input v-model:value="resetPassword" type="password" show-password-on="click" :input-props="{ autocomplete: 'new-password' }" /></label>
         <label><span>确认新密码</span><n-input v-model:value="resetConfirmPassword" type="password" show-password-on="click" :input-props="{ autocomplete: 'new-password' }" /></label>

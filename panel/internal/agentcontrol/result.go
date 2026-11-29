@@ -99,8 +99,8 @@ func (s *Service) RecordConfigResult(ctx context.Context, agentID, serverID int6
 		}
 		var needsHoppingIPv4, needsHoppingIPv6 bool
 		if err := tx.QueryRowContext(ctx, `SELECT
-			EXISTS(SELECT 1 FROM proxies p JOIN servers s ON s.id = p.server_id WHERE p.server_id = ? AND s.decommission_status = '' AND p.enabled = 1 AND p.protocol = 'hysteria2' AND p.listen_family = 'ipv4' AND json_extract(p.config_json, '$.hysteria2.port_hopping_enabled') = 1),
-			EXISTS(SELECT 1 FROM proxies p JOIN servers s ON s.id = p.server_id WHERE p.server_id = ? AND s.decommission_status = '' AND p.enabled = 1 AND p.protocol = 'hysteria2' AND p.listen_family = 'ipv6' AND json_extract(p.config_json, '$.hysteria2.port_hopping_enabled') = 1)`, serverID, serverID).Scan(&needsHoppingIPv4, &needsHoppingIPv6); err != nil {
+			EXISTS(SELECT 1 FROM proxies p JOIN servers s ON s.id = p.server_id WHERE p.server_id = ? AND s.decommission_status = '' AND p.enabled = 1 AND p.protocol = 'hysteria2' AND EXISTS (SELECT 1 FROM clients c WHERE c.proxy_id = p.id AND c.effective_enabled_snapshot = 1) AND p.listen_family = 'ipv4' AND json_extract(p.config_json, '$.hysteria2.port_hopping_enabled') = 1),
+			EXISTS(SELECT 1 FROM proxies p JOIN servers s ON s.id = p.server_id WHERE p.server_id = ? AND s.decommission_status = '' AND p.enabled = 1 AND p.protocol = 'hysteria2' AND EXISTS (SELECT 1 FROM clients c WHERE c.proxy_id = p.id AND c.effective_enabled_snapshot = 1) AND p.listen_family = 'ipv6' AND json_extract(p.config_json, '$.hysteria2.port_hopping_enabled') = 1)`, serverID, serverID).Scan(&needsHoppingIPv4, &needsHoppingIPv6); err != nil {
 			return err
 		}
 		if needsHoppingIPv4 || needsHoppingIPv6 {
@@ -117,7 +117,7 @@ func (s *Service) RecordConfigResult(ctx context.Context, agentID, serverID int6
 			}
 		}
 		var needsIsolatedXray bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM proxies p JOIN servers s ON s.id = p.server_id WHERE p.server_id = ? AND s.decommission_status = '' AND p.enabled = 1 AND p.protocol = 'hysteria2' AND p.kernel = 'xray')`, serverID).Scan(&needsIsolatedXray); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM proxies p JOIN servers s ON s.id = p.server_id WHERE p.server_id = ? AND s.decommission_status = '' AND p.enabled = 1 AND p.protocol = 'hysteria2' AND EXISTS (SELECT 1 FROM clients c WHERE c.proxy_id = p.id AND c.effective_enabled_snapshot = 1) AND p.kernel = 'xray')`, serverID).Scan(&needsIsolatedXray); err != nil {
 			return err
 		}
 		if needsIsolatedXray {

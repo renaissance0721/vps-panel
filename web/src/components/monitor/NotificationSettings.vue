@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDialog from '../ErrorDialog.vue'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NInput, NInputNumber, NModal, NSelect, NSpin, NSwitch } from 'naive-ui'
 import { api } from '../../api/client'
@@ -75,7 +76,7 @@ onUnmounted(() => { controller.abort(); clearTimeout(pollTimer); botToken.value 
 <template>
   <n-modal :show="show" @update:show="emit('update:show', $event)">
     <n-card class="client-form-card notification-settings" title="通知设置" closable @close="emit('update:show', false)">
-      <n-alert v-if="error" type="error">{{ error }}</n-alert>
+      <ErrorDialog v-model:message="error" />
       <n-spin v-if="loading" description="正在加载通知设置…" />
       <n-button v-else-if="!loaded" @click="load">重新加载</n-button>
       <form v-else class="notification-form" @submit.prevent="save">
@@ -87,7 +88,7 @@ onUnmounted(() => { controller.abort(); clearTimeout(pollTimer); botToken.value 
         <p class="notification-help">请先向 Bot 发送消息，或将 Bot 加入群组并授予发送权限。测试使用当前填写的内容，Token 留空则使用已保存的值。</p>
         <n-button :loading="testing" :disabled="saving || clearToken" @click="sendTest">发送测试消息</n-button>
         <n-alert v-if="testSuccess" type="success">测试消息已发送，请在 Telegram 中查看。</n-alert>
-        <n-alert v-if="testError" type="error">{{ testError }}</n-alert>
+        <ErrorDialog v-model:message="testError" />
         <h3>在线状态</h3>
         <div class="notification-switch-row"><span>离线通知</span><n-switch v-model:value="form.online_enabled" aria-label="离线通知" /></div>
         <label>离线宽限（分钟）<n-input-number v-model:value="form.offline_grace_minutes" :min="1" :max="60" :precision="0" :disabled="!form.online_enabled" aria-label="离线宽限（分钟）" /></label>

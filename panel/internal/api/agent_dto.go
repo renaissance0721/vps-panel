@@ -1,6 +1,7 @@
 package api
 
 import (
+	"github.com/renaissance0721/vps-panel/panel/internal/agentcontrol"
 	proxystore "github.com/renaissance0721/vps-panel/panel/internal/proxy"
 	relaystore "github.com/renaissance0721/vps-panel/panel/internal/relay"
 )
@@ -21,15 +22,18 @@ type agentRegistrationResponse struct {
 }
 
 type agentDesiredStateResponse struct {
-	Version                 int64                     `json:"version"`
-	ComponentResults        bool                      `json:"component_results"`
-	Hysteria2HoppingControl bool                      `json:"hysteria2_hopping_control,omitempty"`
-	Decommission            bool                      `json:"decommission"`
-	BlockChinaInbound       bool                      `json:"block_china_inbound"`
-	ChinaInboundWhitelist   []string                  `json:"china_inbound_whitelist"`
-	Xray                    agentDesiredXrayState     `json:"xray"`
-	Singbox                 *agentDesiredSingboxState `json:"singbox,omitempty"`
-	Realm                   agentDesiredRealmState    `json:"realm"`
+	Version                    int64                             `json:"version"`
+	ComponentResults           bool                              `json:"component_results"`
+	Hysteria2HoppingControl    bool                              `json:"hysteria2_hopping_control,omitempty"`
+	Decommission               bool                              `json:"decommission"`
+	BlockChinaInbound          bool                              `json:"block_china_inbound"`
+	ChinaInboundWhitelist      []string                          `json:"china_inbound_whitelist"`
+	Xray                       agentDesiredXrayState             `json:"xray"`
+	Singbox                    *agentDesiredSingboxState         `json:"singbox,omitempty"`
+	Realm                      agentDesiredRealmState            `json:"realm"`
+	Hysteria2Migrations        []agentcontrol.Hysteria2Migration `json:"hysteria2_migrations,omitempty"`
+	InactiveHysteria2          []agentcontrol.InactiveHysteria2  `json:"inactive_hysteria2,omitempty"`
+	Hysteria2InventoryComplete bool                              `json:"hysteria2_inventory_complete,omitempty"`
 }
 
 type agentDesiredSingboxState struct {
@@ -52,10 +56,11 @@ type agentDesiredRealmState struct {
 }
 
 type agentConfigResultRequest struct {
-	Version    int64             `json:"version"`
-	Status     string            `json:"status"`
-	Message    string            `json:"message"`
-	Components map[string]string `json:"components,omitempty"`
+	Version             int64                                   `json:"version"`
+	Status              string                                  `json:"status"`
+	Message             string                                  `json:"message"`
+	Components          map[string]string                       `json:"components,omitempty"`
+	Hysteria2Migrations []agentcontrol.Hysteria2MigrationResult `json:"hysteria2_migrations,omitempty"`
 }
 
 type agentUpgradeResultRequest struct {

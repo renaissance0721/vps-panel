@@ -16,6 +16,7 @@ import (
 var ErrChinaWhitelistUnsupported = errors.New("Agent does not support China inbound whitelist")
 var ErrSingboxUnsupported = errors.New("Agent does not support Sing-box Hysteria2")
 var ErrHysteria2PortHoppingUnsupported = errors.New("Agent does not support Hysteria2 port hopping")
+var ErrHysteria2MigrationUnsupported = errors.New("Agent does not support Hysteria2 kernel migration")
 
 func (s *Service) GetDesiredState(ctx context.Context, agentID, serverID int64) (DesiredState, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -138,7 +139,73 @@ func (s *Service) GetDesiredState(ctx context.Context, agentID, serverID int64) 
 	}
 	state.SupportsSingbox = DeclaresCapability(Metadata{Implementation: implementation, APIVersion: apiVersion, Capabilities: capabilities}, CapabilityProxyHysteria2)
 	state.SupportsHopping = DeclaresCapability(Metadata{Implementation: implementation, APIVersion: apiVersion, Capabilities: capabilities}, CapabilityHysteria2PortHopping)
-	for _, value := range state.SingboxProxies {
+	metadata := Metadata{Implementation: implementation, APIVersion: apiVersion, Capabilities: capabilities}
+	if DeclaresCapability(metadata, CapabilityHysteria2Isolated) {
+		state.Hysteria2InventoryComplete = true
+		active := make(map[int64]bool)
+		for _, proxy := range allProxies {
+			if proxy.Protocol == proxystore.ProtocolHysteria2 {
+				active[proxy.ID] = true
+			}
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT id, kernel FROM proxies WHERE server_id = ? AND protocol = 'hysteria2' ORDER BY id`, serverID)
+		if err != nil {
+			return DesiredState{}, err
+		}
+		for rows.Next() {
+			var item InactiveHysteria2
+			if err := rows.Scan(&item.ID, &item.Kernel); err != nil {
+				rows.Close()
+				return DesiredState{}, err
+			}
+			if !active[item.ID] {
+				state.InactiveHysteria2 = append(state.InactiveHysteria2, item)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return DesiredState{}, err
+		}
+		if err := rows.Close(); err != nil {
+			return DesiredState{}, err
+		}
+	}
+	migrationRows, err := tx.QueryContext(ctx, `SELECT m.proxy_id, m.source_kernel, m.target_kernel, m.requested_version, p.enabled, p.kernel, p.protocol
+		FROM hysteria2_kernel_migrations m JOIN proxies p ON p.id = m.proxy_id
+		WHERE p.server_id = ? AND m.status = 'pending' ORDER BY m.proxy_id`, serverID)
+	if err != nil {
+		return DesiredState{}, fmt.Errorf("read Hysteria2 migrations: %w", err)
+	}
+	for migrationRows.Next() {
+		var migration Hysteria2Migration
+		var currentKernel, protocol string
+		if err := migrationRows.Scan(&migration.ProxyID, &migration.SourceKernel, &migration.TargetKernel, &migration.RequestedVersion, &migration.Enabled, &currentKernel, &protocol); err != nil {
+			migrationRows.Close()
+			return DesiredState{}, err
+		}
+		if protocol != proxystore.ProtocolHysteria2 || currentKernel != migration.SourceKernel || migration.RequestedVersion > state.Version ||
+			!DeclaresCapability(metadata, CapabilityHysteria2Isolated) ||
+			((migration.SourceKernel == proxystore.KernelSingbox || migration.TargetKernel == proxystore.KernelSingbox) && !state.SupportsSingbox) ||
+			((migration.SourceKernel == proxystore.KernelXray || migration.TargetKernel == proxystore.KernelXray) && !DeclaresCapability(metadata, CapabilityProxyHysteria2Xray)) {
+			migrationRows.Close()
+			return DesiredState{}, ErrHysteria2MigrationUnsupported
+		}
+		state.Hysteria2Migrations = append(state.Hysteria2Migrations, migration)
+	}
+	if err := migrationRows.Err(); err != nil {
+		migrationRows.Close()
+		return DesiredState{}, err
+	}
+	if err := migrationRows.Close(); err != nil {
+		return DesiredState{}, err
+	}
+	for _, value := range state.Proxies {
+		if value.Protocol == proxystore.ProtocolHysteria2 && (!DeclaresCapability(metadata, CapabilityProxyHysteria2Xray) || !DeclaresCapability(metadata, CapabilityHysteria2Isolated)) {
+			return DesiredState{}, ErrHysteria2MigrationUnsupported
+		}
+	}
+	hoppingProxies := append(append([]proxystore.DesiredProxy{}, state.SingboxProxies...), state.Proxies...)
+	for _, value := range hoppingProxies {
 		if value.Hysteria2 != nil && value.Hysteria2.PortHoppingEnabled {
 			familyCapability := CapabilityHysteria2HoppingIPv4
 			if value.Listen == "::" {

@@ -80,6 +80,7 @@ type xrayManager struct {
 	client            *http.Client
 	runCommand        func(context.Context, string, ...string) ([]byte, error)
 	probeListener     func(context.Context, string, int) error
+	probeUDP          func(string, int) error
 	reconcileFirewall func(context.Context, []firewallRule) error
 	purgeFirewall     func(context.Context) error
 	removePath        func(string) error
@@ -110,6 +111,7 @@ func newXrayManager() *xrayManager {
 		client:            &http.Client{},
 		runCommand:        runXrayCommand,
 		probeListener:     probeXrayListener,
+		probeUDP:          probeSingboxUDPListener,
 		reconcileFirewall: firewall.reconcileRules,
 		purgeFirewall:     firewall.purge,
 		removePath:        os.Remove,
@@ -710,6 +712,16 @@ func (m *xrayManager) waitUntilHealthy(ctx context.Context, listeners []xrayList
 
 func (m *xrayManager) listenersHealthy(ctx context.Context, listeners []xrayListener) bool {
 	for _, listener := range listeners {
+		if listener.Network == "udp" {
+			probe := m.probeUDP
+			if probe == nil {
+				probe = probeSingboxUDPListener
+			}
+			if err := probe(listener.Address, listener.Port); err != nil {
+				return false
+			}
+			continue
+		}
 		if err := m.probeListener(ctx, listener.Address, listener.Port); err != nil {
 			return false
 		}
@@ -730,20 +742,26 @@ func probeXrayListener(ctx context.Context, address string, port int) error {
 type xrayListener struct {
 	Address string
 	Port    int
+	Network string
 }
 
 func expectedProxyListeners(proxies []desiredProxy) []xrayListener {
 	listeners := make([]xrayListener, 0, len(proxies))
-	seen := make(map[int]struct{}, len(proxies))
+	seen := make(map[string]struct{}, len(proxies))
 	for _, proxy := range proxies {
 		if proxy.Protocol == "shadowsocks" && len(proxy.Clients) == 0 {
 			continue
 		}
-		if _, exists := seen[proxy.Port]; exists {
+		network := ""
+		if proxy.Protocol == "hysteria2" {
+			network = "udp"
+		}
+		key := fmt.Sprintf("%s:%d", network, proxy.Port)
+		if _, exists := seen[key]; exists {
 			continue
 		}
-		seen[proxy.Port] = struct{}{}
-		listeners = append(listeners, xrayListener{Address: xrayHealthAddress(proxy.Listen), Port: proxy.Port})
+		seen[key] = struct{}{}
+		listeners = append(listeners, xrayListener{Address: xrayHealthAddress(proxy.Listen), Port: proxy.Port, Network: network})
 	}
 	sort.Slice(listeners, func(i, j int) bool { return listeners[i].Port < listeners[j].Port })
 	return listeners
@@ -762,8 +780,10 @@ func expectedProxyFirewallRules(proxies []desiredProxy) []firewallRule {
 		if proxy.Protocol == "shadowsocks" && len(proxy.Clients) == 0 {
 			continue
 		}
-		rules = append(rules, firewallRule{port: proxy.Port, protocol: "tcp"})
-		if proxy.Protocol == "shadowsocks" {
+		if proxy.Protocol != "hysteria2" {
+			rules = append(rules, firewallRule{port: proxy.Port, protocol: "tcp"})
+		}
+		if proxy.Protocol == "shadowsocks" || proxy.Protocol == "hysteria2" {
 			rules = append(rules, firewallRule{port: proxy.Port, protocol: "udp"})
 		}
 	}
@@ -787,9 +807,15 @@ func renderedConfigState(value []byte) ([]xrayListener, []firewallRule, bool) {
 	listeners := make([]xrayListener, 0, len(config.Inbounds))
 	rules := make([]firewallRule, 0, len(config.Inbounds)*2)
 	for _, inbound := range config.Inbounds {
-		listeners = append(listeners, xrayListener{Address: xrayHealthAddress(inbound.Listen), Port: inbound.Port})
-		rules = append(rules, firewallRule{port: inbound.Port, protocol: "tcp"})
-		if inbound.Protocol == "shadowsocks" {
+		network := ""
+		if inbound.Protocol == "hysteria" {
+			network = "udp"
+		}
+		listeners = append(listeners, xrayListener{Address: xrayHealthAddress(inbound.Listen), Port: inbound.Port, Network: network})
+		if inbound.Protocol != "hysteria" {
+			rules = append(rules, firewallRule{port: inbound.Port, protocol: "tcp"})
+		}
+		if inbound.Protocol == "shadowsocks" || inbound.Protocol == "hysteria" {
 			rules = append(rules, firewallRule{port: inbound.Port, protocol: "udp"})
 		}
 	}

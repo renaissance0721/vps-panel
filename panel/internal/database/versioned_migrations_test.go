@@ -841,6 +841,42 @@ func assertForeignKeysValid(t *testing.T, db *sql.DB) {
 	}
 }
 
+func TestHysteria2KernelMigrationSchemaPreservesV52Data(t *testing.T) {
+	dir := t.TempDir()
+	db, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		`INSERT INTO servers (id, name, created_by_role, status, created_at, updated_at) VALUES (1, 'existing', 'admin', 'offline', 1, 1)`,
+		`INSERT INTO proxies (id, server_id, name, protocol, kernel, listen_port, config_json, created_at, updated_at) VALUES (1, 1, 'existing', 'hysteria2', 'sing-box', 443, '{}', 1, 1)`,
+		`DROP TABLE hysteria2_kernel_migrations`,
+		`DELETE FROM schema_migrations WHERE version = 53`,
+	} {
+		if _, err := db.Exec(statement); err != nil {
+			db.Close()
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var name, kernel string
+	if err := db.QueryRow(`SELECT name, kernel FROM proxies WHERE id = 1`).Scan(&name, &kernel); err != nil || name != "existing" || kernel != "sing-box" {
+		t.Fatalf("existing proxy was not preserved: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO hysteria2_kernel_migrations (proxy_id, source_kernel, target_kernel, requested_version, status) VALUES (1, 'sing-box', 'xray', 1, 'pending')`); err != nil {
+		t.Fatal(err)
+	}
+	assertForeignKeysValid(t, db)
+	assertLatestMigrationHistory(t, db)
+}
+
 func TestHysteria2HoppingV52MigrationPreservesLegacyRanges(t *testing.T) {
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "hopping.db"))
 	if err != nil {

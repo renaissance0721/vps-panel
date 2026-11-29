@@ -187,6 +187,7 @@ func schemaStatements() []string {
 			updated_at INTEGER NOT NULL
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_proxies_server_id ON proxies(server_id)`,
+		hysteria2KernelMigrationsStatement,
 		`CREATE TABLE IF NOT EXISTS user_proxy_order (
 			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
 			proxy_id INTEGER NOT NULL REFERENCES proxies(id) ON DELETE CASCADE,

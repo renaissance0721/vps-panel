@@ -21,6 +21,48 @@ type preparedCreate struct {
 	configJSON, credentialJSON                                                           []byte
 }
 
+// New kernel choices require an explicit Agent capability; legacy fallback is
+// deliberately not used for this feature.
+const Hysteria2XrayCapability = "proxy.hysteria2.xray"
+const Hysteria2IsolatedCapability = "proxy.hysteria2.isolated"
+const Hysteria2SingboxCapability = "proxy.hysteria2.singbox"
+
+func requireHY2KernelCapabilities(ctx context.Context, query interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, serverID int64, kernel string, migration bool) error {
+	var implementation, raw string
+	var apiVersion int
+	err := query.QueryRowContext(ctx, `SELECT implementation, api_version, capabilities_json FROM agents WHERE server_id = ?`, serverID).Scan(&implementation, &apiVersion, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrInvalidKernel
+	}
+	if err != nil {
+		return err
+	}
+	var capabilities []string
+	if implementation == "" || apiVersion != 1 || json.Unmarshal([]byte(raw), &capabilities) != nil {
+		return ErrInvalidKernel
+	}
+	needed := map[string]bool{Hysteria2IsolatedCapability: false}
+	if kernel == KernelXray || migration {
+		needed[Hysteria2XrayCapability] = false
+	}
+	if kernel == KernelSingbox || migration {
+		needed[Hysteria2SingboxCapability] = false
+	}
+	for _, name := range capabilities {
+		if _, ok := needed[name]; ok {
+			needed[name] = true
+		}
+	}
+	for _, present := range needed {
+		if !present {
+			return ErrInvalidKernel
+		}
+	}
+	return nil
+}
+
 func prepareCreateInput(input CreateInput) (preparedCreate, error) {
 	if input.NodeRole == "" {
 		input.NodeRole = noderole.Direct
@@ -132,6 +174,11 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (Proxy, Mutatio
 	if err := ensureActiveServer(ctx, tx, input.ServerID); err != nil {
 		return Proxy{}, Mutation{}, err
 	}
+	if prepared.protocol == ProtocolHysteria2 && prepared.kernel == KernelXray {
+		if err := requireHY2KernelCapabilities(ctx, tx, input.ServerID, prepared.kernel, false); err != nil {
+			return Proxy{}, Mutation{}, err
+		}
+	}
 	if prepared.listenFamily == ListenFamilyIPv6 {
 		state, err := readServerIPv6State(ctx, tx, input.ServerID)
 		if err != nil {
@@ -235,6 +282,31 @@ func (s *Service) list(ctx context.Context, originCondition string) ([]Proxy, er
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate proxies: %w", err)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	migrationRows, err := s.db.QueryContext(ctx, `SELECT proxy_id, target_kernel, status, requested_version FROM hysteria2_kernel_migrations`)
+	if err != nil {
+		return nil, fmt.Errorf("list Hysteria2 kernel migrations: %w", err)
+	}
+	defer migrationRows.Close()
+	migrations := make(map[int64]KernelMigration)
+	for migrationRows.Next() {
+		var id int64
+		var migration KernelMigration
+		if err := migrationRows.Scan(&id, &migration.TargetKernel, &migration.Status, &migration.RequestedVersion); err != nil {
+			return nil, err
+		}
+		migrations[id] = migration
+	}
+	if err := migrationRows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range values {
+		if migration, ok := migrations[values[i].ID]; ok {
+			values[i].KernelMigration = &migration
+		}
+	}
 	return values, nil
 }
 
@@ -282,6 +354,14 @@ func (s *Service) Get(ctx context.Context, id int64) (Proxy, error) {
 	for _, client := range clients {
 		value.Clients = append(value.Clients, summarizeClient(client))
 	}
+	var migration KernelMigration
+	err = s.db.QueryRowContext(ctx, `SELECT target_kernel, status, requested_version FROM hysteria2_kernel_migrations WHERE proxy_id = ?`, id).Scan(&migration.TargetKernel, &migration.Status, &migration.RequestedVersion)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return Proxy{}, fmt.Errorf("read Hysteria2 kernel migration: %w", err)
+	}
+	if err == nil {
+		value.KernelMigration = &migration
+	}
 	return value, nil
 }
 
@@ -312,7 +392,15 @@ func prepareUpdate(ctx context.Context, query proxyUpdateQuery, id int64, input 
 		}
 	}
 	if input.Kernel != nil && *input.Kernel != value.Kernel {
-		return Proxy{}, storedConfig{}, ErrInvalidKernel
+		if value.Protocol != ProtocolHysteria2 || !supportsKernel(value.Protocol, *input.Kernel) {
+			return Proxy{}, storedConfig{}, ErrInvalidKernel
+		}
+		// Either direction requires an Agent that can manage and recover both
+		// implementations, even when the selected destination is sing-box.
+		if err := requireHY2KernelCapabilities(ctx, query, value.ServerID, *input.Kernel, true); err != nil {
+			return Proxy{}, storedConfig{}, err
+		}
+		value.Kernel = *input.Kernel
 	}
 	if input.Name != nil {
 		value.Name, err = validateName(*input.Name)
@@ -446,7 +534,7 @@ func prepareUpdate(ctx context.Context, query proxyUpdateQuery, id int64, input 
 
 // ProxyRuntimeChanged preserves existing configuration update behavior while excluding node role.
 func ProxyRuntimeChanged(previous, value Proxy) bool {
-	return previous.Name != value.Name || previous.ListenFamily != value.ListenFamily || previous.ListenPort != value.ListenPort ||
+	return previous.Kernel != value.Kernel || previous.Name != value.Name || previous.ListenFamily != value.ListenFamily || previous.ListenPort != value.ListenPort ||
 		previous.EntryHostMode != value.EntryHostMode || previous.EntryHost != value.EntryHost ||
 		previous.Enabled != value.Enabled || previous.Config != value.Config
 }
@@ -470,6 +558,37 @@ func (s *Service) Update(ctx context.Context, id int64, input UpdateInput) (Prox
 	value, config, err := prepareUpdate(ctx, tx, id, input)
 	if err != nil {
 		return Proxy{}, Mutation{}, err
+	}
+	var pending bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM hysteria2_kernel_migrations WHERE proxy_id = ? AND status = 'pending')`, id).Scan(&pending); err != nil {
+		return Proxy{}, Mutation{}, fmt.Errorf("read Hysteria2 kernel migration: %w", err)
+	}
+	if pending {
+		return Proxy{}, Mutation{}, ErrKernelMigrationPending
+	}
+	if previous.Kernel != value.Kernel {
+		comparison := value
+		comparison.Kernel = previous.Kernel
+		if ProxyRuntimeChanged(previous, comparison) || previous.NodeRole != value.NodeRole || !reflect.DeepEqual(previousConfig, config) {
+			return Proxy{}, Mutation{}, ErrKernelMigrationSeparate
+		}
+		version, err := bumpVersion(ctx, tx, value.ServerID, now)
+		if err != nil {
+			return Proxy{}, Mutation{}, err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO hysteria2_kernel_migrations (proxy_id, source_kernel, target_kernel, requested_version, status)
+			VALUES (?, ?, ?, ?, 'pending') ON CONFLICT(proxy_id) DO UPDATE SET source_kernel = excluded.source_kernel,
+			target_kernel = excluded.target_kernel, requested_version = excluded.requested_version, status = 'pending'`, id, previous.Kernel, value.Kernel, version); err != nil {
+			return Proxy{}, Mutation{}, fmt.Errorf("save Hysteria2 kernel migration: %w", err)
+		}
+		if err := operation.RecordTx(ctx, tx, value.ServerID, "proxy", id, "update", version, now); err != nil {
+			return Proxy{}, Mutation{}, err
+		}
+		if err := tx.Commit(); err != nil {
+			return Proxy{}, Mutation{}, fmt.Errorf("commit Hysteria2 kernel migration: %w", err)
+		}
+		updated, err := s.Get(ctx, id)
+		return updated, Mutation{ServerID: value.ServerID, Version: version}, err
 	}
 	var version int64
 	if ProxyRuntimeChanged(previous, value) || !reflect.DeepEqual(previousConfig, config) {
@@ -555,6 +674,13 @@ func validateDelete(ctx context.Context, query interface {
 	value, _, err := getProxyForMutation(ctx, query, id)
 	if err != nil {
 		return Proxy{}, err
+	}
+	var pending bool
+	if err := query.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM hysteria2_kernel_migrations WHERE proxy_id = ? AND status = 'pending')`, id).Scan(&pending); err != nil {
+		return Proxy{}, err
+	}
+	if pending {
+		return Proxy{}, ErrKernelMigrationPending
 	}
 	var subscriptionReferenced bool
 	if err := query.QueryRowContext(ctx, `SELECT EXISTS(

@@ -19,6 +19,26 @@ import (
 	"github.com/coder/websocket"
 )
 
+func TestMigrationChecksSharedConfigurationWithoutRestartingIt(t *testing.T) {
+	dir := t.TempDir()
+	configPath, unitPath := filepath.Join(dir, "config.json"), filepath.Join(dir, "shared.service")
+	if err := os.WriteFile(configPath, []byte("expected"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(unitPath, []byte("unit"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	service := &testSingboxService{path: unitPath, active: true}
+	match, err := managedConfigurationMatches(t.Context(), configPath, true, []byte("expected"), service)
+	if err != nil || !match || !service.active || service.restarts != 0 {
+		t.Fatalf("matching shared service was changed: %v", err)
+	}
+	match, err = managedConfigurationMatches(t.Context(), configPath, true, []byte("different"), service)
+	if err != nil || match || !service.active || service.restarts != 0 {
+		t.Fatalf("changed shared configuration was not detected: %v", err)
+	}
+}
+
 func TestConfigSynchronizerReportsSuccessOnceAndRetriesFailure(t *testing.T) {
 	var mu sync.Mutex
 	state := desiredState{Version: 1}

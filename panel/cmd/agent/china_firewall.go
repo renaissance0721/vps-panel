@@ -662,6 +662,8 @@ func managedChinaInboundPorts(state desiredState) ([]int, []int) {
 			case "shadowsocks":
 				tcp[proxy.Port] = true
 				udp[proxy.Port] = true
+			case "hysteria2":
+				udp[proxy.Port] = true
 			}
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -263,26 +264,65 @@ func (m *singboxManager) checkHealthy(ctx context.Context, proxies []desiredProx
 	return errSingboxHealth
 }
 
-func probeSingboxUDPListener(_ string, port int) error {
-	wanted := fmt.Sprintf("%04X", port)
-	readable := false
-	for _, path := range []string{"/proc/net/udp", "/proc/net/udp6"} {
-		data, err := os.ReadFile(path)
-		if err != nil {
+func probeSingboxUDPListener(address string, port int) error {
+	return probeUDPListenerTable(address, port, os.ReadFile)
+}
+
+// Linux exposes UDP sockets as little-endian 32-bit address words. Require
+// the requested address family and a bound, unconnected socket; a matching
+// port in the other family or an outbound socket is not a listener.
+func probeUDPListenerTable(address string, port int, read func(string) ([]byte, error)) error {
+	rows, err := matchingUDPListenerRows(address, port, read)
+	if err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		return errors.New("UDP listener not found")
+	}
+	return nil
+}
+
+func matchingUDPListenerRows(address string, port int, read func(string) ([]byte, error)) ([][]string, error) {
+	ip := net.ParseIP(address)
+	if ip == nil || port < 1 || port > 65535 {
+		return nil, errors.New("invalid UDP listener address")
+	}
+	family4 := ip.To4() != nil
+	path := "/proc/net/udp6"
+	if family4 {
+		path = "/proc/net/udp"
+		ip = ip.To4()
+	} else {
+		ip = ip.To16()
+	}
+	data, err := read(path)
+	if err != nil {
+		return nil, errors.New("UDP listener table unavailable")
+	}
+	var matches [][]string
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 4 || fields[3] != "07" {
 			continue
 		}
-		readable = true
-		for _, line := range strings.Split(string(data), "\n") {
-			fields := strings.Fields(line)
-			if len(fields) >= 2 && strings.HasSuffix(strings.ToUpper(fields[1]), ":"+wanted) {
-				return nil
-			}
+		encoded, portText, ok := strings.Cut(fields[1], ":")
+		if !ok || !strings.EqualFold(portText, fmt.Sprintf("%04X", port)) {
+			continue
+		}
+		raw, err := hex.DecodeString(encoded)
+		if err != nil || (family4 && len(raw) != net.IPv4len) || (!family4 && len(raw) != net.IPv6len) {
+			continue
+		}
+		for i := 0; i < len(raw); i += 4 {
+			raw[i], raw[i+3] = raw[i+3], raw[i]
+			raw[i+1], raw[i+2] = raw[i+2], raw[i+1]
+		}
+		bound := net.IP(raw)
+		if bound.Equal(ip) || (!ip.IsUnspecified() && bound.IsUnspecified()) {
+			matches = append(matches, fields)
 		}
 	}
-	if !readable {
-		return errors.New("UDP listener table unavailable")
-	}
-	return errors.New("UDP listener not found")
+	return matches, nil
 }
 
 func (m *singboxManager) renewCertificates(ctx context.Context) error {

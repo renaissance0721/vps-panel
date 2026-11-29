@@ -65,6 +65,8 @@ proxy.vless.tls.manual
 proxy.vless.reality
 proxy.shadowsocks
 proxy.hysteria2.singbox
+proxy.hysteria2.xray
+proxy.hysteria2.isolated
 proxy.hysteria2.port_hopping
 proxy.hysteria2.port_hopping.ipv4
 proxy.hysteria2.port_hopping.ipv6
@@ -95,6 +97,12 @@ The official Agent checks effective `CAP_NET_ADMIN`, nftables access and an atom
 `config.components.v1` indicates support for per-component results. When the desired-state response includes `component_results: true`, the Agent may include `components` in its result with `xray`, `realm`, and `china_firewall` statuses (`success`, `failed`, `unsupported`, or `unknown`), and `firewall_environment` (`supported`, `unsupported`, `unknown`, or `temporarily_unavailable`). Older Panels omit the field and receive the original result format; older Agents ignore the additive desired-state field. `unknown` for a disabled firewall means that legacy rules could not be inspected, not that cleanup succeeded. Server responses include the last component results and their desired-state version in `agent_config_components`; migration 48 adds storage without changing existing Agent records.
 
 `proxy.hysteria2.singbox` declares support for the Sing-box Hysteria2 runtime. The Panel sends an optional `singbox` desired-state object containing `enabled`, `purge`, and `proxies` only to Agents declaring this capability; an absent object leaves the Sing-box runtime untouched. The Agent applies that component independently and includes a `singbox` component result. The Panel rejects desired state containing a Sing-box proxy for an Agent without this capability.
+
+`proxy.hysteria2.xray` declares Xray Hysteria2 configuration and runtime support; `proxy.hysteria2.isolated` declares per-node isolation and recoverable kernel migration. Xray Hysteria2 and kernel changes require both explicit capabilities. A migration request is sent in the additive `hysteria2_migrations` array with `proxy_id`, `source_kernel`, `target_kernel`, `requested_version`, and `enabled`. The original Proxy kernel remains the confirmed kernel while migration is pending. The Agent must report an item with the same `proxy_id` and `requested_version` and status `success`, `failed` (rollback confirmed), or `unknown`, together with a successful `hy2_instances` component when reporting success. A general configuration success without the corresponding successful item cannot commit the new kernel. Results may be retried after a lost response; stale versions cannot change the confirmed kernel. During a pending migration, the Panel rejects further Proxy edits and deletion for that node.
+
+When an Agent declares isolated runtime support, `hysteria2_inventory_complete` marks the desired response as a complete Hysteria2 inventory and `inactive_hysteria2` identifies saved nodes without an active listener, with each node's confirmed `id` and `kernel`. This lets first-time conversion distinguish an inactive or removed legacy listener from another active node, without exposing client credentials in a separate field.
+
+For an Xray-to-Sing-box migration or confirmed rollback, an Agent may attach `final_traffic` samples to that node's result. Each sample contains `client_id`, `uplink_bytes`, and `downlink_bytes` as cumulative Xray counters. The Panel applies valid samples to clients belonging to that proxy before committing the outcome, and does not apply them again when a result is retried. On rollback, `source_restarted` tells the Panel to reset the Xray counter baseline because that instance restarted. When switching to Xray, the Panel also resets only the Xray counter baseline while retaining accumulated client totals. The Agent defers routine traffic reports while a configuration transaction is in progress.
 
 Each Sing-box proxy has `protocol: "hysteria2"`, `listen`, `port`, `security: "tls"`, `server_name`, `tls`, `clients`, and `hysteria2` fields. `hysteria2` contains optional non-negative `up_mbps` / `down_mbps` and `obfs_password`; a nonempty password enables Salamander. Each enabled client carries its own `id` and `password`. A proxy without enabled clients is omitted so it cannot become an unauthenticated inbound. The Agent must not log client passwords, obfuscation passwords, or TLS private keys. Sing-box clients do not report traffic counters through the Xray traffic protocol.
 

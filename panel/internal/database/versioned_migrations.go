@@ -13,7 +13,16 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const LatestSchemaVersion = 52
+const LatestSchemaVersion = 53
+
+const hysteria2KernelMigrationsStatement = `CREATE TABLE IF NOT EXISTS hysteria2_kernel_migrations (
+	proxy_id INTEGER PRIMARY KEY REFERENCES proxies(id) ON DELETE CASCADE,
+	source_kernel TEXT NOT NULL CHECK (source_kernel IN ('xray', 'sing-box')),
+	target_kernel TEXT NOT NULL CHECK (target_kernel IN ('xray', 'sing-box')),
+	requested_version INTEGER NOT NULL CHECK (requested_version > 0),
+	status TEXT NOT NULL CHECK (status IN ('pending', 'succeeded', 'failed')),
+	CHECK (source_kernel != target_kernel)
+)`
 
 const chinaInboundWhitelistStatement = `CREATE TABLE IF NOT EXISTS server_china_inbound_whitelist (
 	server_id INTEGER NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
@@ -83,6 +92,12 @@ var migrations = []migration{
 	{version: 50, name: "hysteria2_proxy_listeners", up: migrateHysteria2ProxyListeners, disableForeignKeys: true},
 	{version: 51, name: "hysteria2_port_hopping_conflicts", up: addHysteria2PortHoppingConflicts},
 	{version: 52, name: "hysteria2_udp_hopping_constraints", up: updateHysteria2PortHoppingConflicts},
+	{version: 53, name: "hysteria2_kernel_migrations", up: createHysteria2KernelMigrations},
+}
+
+func createHysteria2KernelMigrations(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, hysteria2KernelMigrationsStatement)
+	return err
 }
 
 func migrateHysteria2ProxyListeners(ctx context.Context, tx *sql.Tx) error {

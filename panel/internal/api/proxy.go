@@ -221,6 +221,9 @@ func requiredCreateProxyCapability(request createProxyRequest) (string, string) 
 		return agentcontrol.CapabilityProxyShadowsocks, "当前 Agent 不支持 Shadowsocks"
 	}
 	if protocol == proxystore.ProtocolHysteria2 {
+		if request.Kernel == proxystore.KernelXray {
+			return agentcontrol.CapabilityProxyHysteria2Xray, "当前 Agent 不支持 Xray Hysteria2，请升级 Agent"
+		}
 		return agentcontrol.CapabilityProxyHysteria2, "当前 Agent 不支持 Hysteria2，请升级 Agent"
 	}
 	if protocol != proxystore.ProtocolVLESS {
@@ -252,6 +255,9 @@ func requiredCreateProxyCapability(request createProxyRequest) (string, string) 
 
 func requiredProxyCapability(value proxystore.Proxy) (string, string) {
 	if value.Protocol == proxystore.ProtocolHysteria2 {
+		if value.Kernel == proxystore.KernelXray {
+			return agentcontrol.CapabilityProxyHysteria2Xray, "当前 Agent 不支持 Xray Hysteria2，请升级 Agent"
+		}
 		return agentcontrol.CapabilityProxyHysteria2, "当前 Agent 不支持 Hysteria2，请升级 Agent"
 	}
 	if value.Protocol == proxystore.ProtocolShadowsocks {
@@ -380,6 +386,10 @@ func writeProxyError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "代理协议无效")
 	case errors.Is(err, proxystore.ErrInvalidKernel):
 		writeError(w, http.StatusBadRequest, "所选内核不支持该协议")
+	case errors.Is(err, proxystore.ErrKernelMigrationPending):
+		writeError(w, http.StatusConflict, "该节点的内核切换正在进行")
+	case errors.Is(err, proxystore.ErrKernelMigrationSeparate):
+		writeError(w, http.StatusConflict, "请先单独切换内核，再修改其他节点设置")
 	case errors.Is(err, proxystore.ErrInvalidHysteria2):
 		writeError(w, http.StatusBadRequest, "Hysteria2 设置无效或不支持此客户端流量配置")
 	case errors.Is(err, proxystore.ErrInvalidPortHopping):

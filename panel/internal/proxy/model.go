@@ -45,6 +45,8 @@ var (
 	ErrInvalidReality                 = errors.New("REALITY server name or target is invalid")
 	ErrInvalidProtocol                = errors.New("protocol must be vless, shadowsocks, or hysteria2")
 	ErrInvalidKernel                  = errors.New("kernel does not support the selected protocol")
+	ErrKernelMigrationPending         = errors.New("Hysteria2 kernel migration is pending")
+	ErrKernelMigrationSeparate        = errors.New("Hysteria2 kernel migration must be requested separately")
 	ErrInvalidHysteria2               = errors.New("invalid Hysteria2 settings")
 	ErrInvalidPortHopping             = errors.New("invalid Hysteria2 port hopping range")
 	ErrInvalidShadowsocksMethod       = errors.New("unsupported Shadowsocks method")
@@ -85,6 +87,7 @@ type Proxy struct {
 	Name             string
 	Protocol         string
 	Kernel           string
+	KernelMigration  *KernelMigration
 	ListenFamily     string
 	ListenPort       int
 	EntryHostMode    string
@@ -95,6 +98,12 @@ type Proxy struct {
 	Clients          []ClientSummary
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
+}
+
+type KernelMigration struct {
+	TargetKernel     string
+	Status           string
+	RequestedVersion int64
 }
 
 type PublicConfig struct {

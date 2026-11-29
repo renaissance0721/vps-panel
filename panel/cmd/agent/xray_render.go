@@ -52,6 +52,7 @@ type renderedXrayInbound struct {
 
 type renderedInboundSettings struct {
 	Clients    []renderedInboundClient `json:"clients"`
+	Version    int                     `json:"version,omitempty"`
 	Decryption string                  `json:"decryption,omitempty"`
 	Method     string                  `json:"method,omitempty"`
 	Password   string                  `json:"password,omitempty"`
@@ -60,21 +61,46 @@ type renderedInboundSettings struct {
 
 type renderedInboundClient struct {
 	ID       string `json:"id,omitempty"`
+	Auth     string `json:"auth,omitempty"`
 	Flow     string `json:"flow,omitempty"`
 	Password string `json:"password,omitempty"`
 	Email    string `json:"email,omitempty"`
 }
 
 type renderedXrayStreamSettings struct {
-	Network         string                   `json:"network"`
-	Security        string                   `json:"security"`
-	TLSSettings     *renderedTLSSettings     `json:"tlsSettings,omitempty"`
-	RealitySettings *renderedRealitySettings `json:"realitySettings,omitempty"`
+	Network          string                     `json:"network"`
+	Security         string                     `json:"security"`
+	TLSSettings      *renderedTLSSettings       `json:"tlsSettings,omitempty"`
+	RealitySettings  *renderedRealitySettings   `json:"realitySettings,omitempty"`
+	HysteriaSettings *renderedHysteriaTransport `json:"hysteriaSettings,omitempty"`
+	FinalMask        *renderedFinalMask         `json:"finalmask,omitempty"`
+}
+
+type renderedHysteriaTransport struct {
+	Version int `json:"version"`
+}
+type renderedFinalMask struct {
+	UDP        []renderedUDPMask   `json:"udp,omitempty"`
+	QuicParams *renderedQuicParams `json:"quicParams,omitempty"`
+}
+type renderedUDPMask struct {
+	Type     string                  `json:"type"`
+	Settings renderedUDPMaskSettings `json:"settings"`
+}
+type renderedUDPMaskSettings struct {
+	Password string `json:"password"`
+}
+type renderedQuicParams struct {
+	BrutalUp   string `json:"brutalUp,omitempty"`
+	BrutalDown string `json:"brutalDown,omitempty"`
 }
 
 type renderedTLSSettings struct {
 	ServerName   string                   `json:"serverName"`
 	Certificates []renderedTLSCertificate `json:"certificates"`
+	ALPN         []string                 `json:"alpn,omitempty"`
+	MinVersion   string                   `json:"minVersion,omitempty"`
+	MaxVersion   string                   `json:"maxVersion,omitempty"`
 }
 
 type renderedTLSCertificate struct {
@@ -128,8 +154,13 @@ func renderManagedXrayConfig(proxies []desiredProxy, outboundPreference string) 
 		Inbounds:  make([]renderedXrayInbound, 0, len(proxies)),
 		Outbounds: []renderedXrayOutbound{direct},
 	}
-	ports := make(map[int]struct{}, len(proxies))
+	ports := make(map[string]struct{}, len(proxies))
+	ids := make(map[int64]bool, len(proxies))
 	for _, proxy := range proxies {
+		if ids[proxy.ID] {
+			return nil, errUnsupportedManagedConfig
+		}
+		ids[proxy.ID] = true
 		var inbound renderedXrayInbound
 		var include bool
 		var err error
@@ -139,6 +170,9 @@ func renderManagedXrayConfig(proxies []desiredProxy, outboundPreference string) 
 			include = true
 		case "shadowsocks":
 			inbound, include, err = renderShadowsocksInbound(proxy)
+		case "hysteria2":
+			inbound, err = renderXrayHysteriaInbound(proxy)
+			include = true
 		default:
 			err = errUnsupportedManagedConfig
 		}
@@ -148,10 +182,19 @@ func renderManagedXrayConfig(proxies []desiredProxy, outboundPreference string) 
 		if !include {
 			continue
 		}
-		if _, exists := ports[proxy.Port]; exists {
-			return nil, errUnsupportedManagedConfig
+		networks := []string{"tcp"}
+		if proxy.Protocol == "shadowsocks" {
+			networks = []string{"tcp", "udp"}
+		} else if proxy.Protocol == "hysteria2" {
+			networks = []string{"udp"}
 		}
-		ports[proxy.Port] = struct{}{}
+		for _, network := range networks {
+			key := fmt.Sprintf("%s:%d", network, proxy.Port)
+			if _, exists := ports[key]; exists {
+				return nil, errUnsupportedManagedConfig
+			}
+			ports[key] = struct{}{}
+		}
 		config.Inbounds = append(config.Inbounds, inbound)
 	}
 	value, err := json.MarshalIndent(config, "", "  ")
@@ -228,6 +271,50 @@ func renderShadowsocksInbound(proxy desiredProxy) (renderedXrayInbound, bool, er
 			Network: proxy.Shadowsocks.Network, Clients: clients,
 		},
 	}, true, nil
+}
+
+// Xray v26.3.27 requires version 2 in both the inbound and transport.
+func renderXrayHysteriaInbound(proxy desiredProxy) (renderedXrayInbound, error) {
+	if !validManagedListenAddress(proxy.Listen) || proxy.Hysteria2 == nil || proxy.Shadowsocks != nil || proxy.Reality != nil || proxy.Transport != "" || proxy.ServerFlow != "" || len(proxy.Hysteria2.ObfsPassword) > 256 {
+		return renderedXrayInbound{}, errUnsupportedManagedConfig
+	}
+	if _, err := renderManagedSingboxConfig([]desiredProxy{proxy}); err != nil {
+		return renderedXrayInbound{}, err
+	}
+	inbound := renderedXrayInbound{Tag: "proxy-" + strconv.FormatInt(proxy.ID, 10), Listen: proxy.Listen, Port: proxy.Port, Protocol: "hysteria", Settings: renderedInboundSettings{Version: 2, Clients: make([]renderedInboundClient, 0, len(proxy.Clients))}, StreamSettings: &renderedXrayStreamSettings{Network: "hysteria", Security: "tls", HysteriaSettings: &renderedHysteriaTransport{Version: 2}}}
+	for _, client := range proxy.Clients {
+		if client.UUID != "" || !validClientStatsIdentifier(client.ID, client.StatsID) {
+			return renderedXrayInbound{}, errUnsupportedManagedConfig
+		}
+		inbound.Settings.Clients = append(inbound.Settings.Clients, renderedInboundClient{Auth: client.Password, Email: client.StatsID})
+	}
+	certificate := renderedTLSCertificate{}
+	if desiredTLSMode(proxy.TLS) == "acme" {
+		certificate.CertificateFile = path.Join(managedACMECertDir, proxy.ServerName, "fullchain.pem")
+		certificate.KeyFile = path.Join(managedACMECertDir, proxy.ServerName, "private.key")
+	} else {
+		certificate.Certificate, certificate.Key = pemLines(proxy.TLS.Certificate), pemLines(proxy.TLS.PrivateKey)
+	}
+	inbound.StreamSettings.TLSSettings = &renderedTLSSettings{ServerName: proxy.ServerName, Certificates: []renderedTLSCertificate{certificate}, ALPN: []string{"h3"}, MinVersion: "1.3", MaxVersion: "1.3"}
+	if proxy.Hysteria2.ObfsPassword != "" || proxy.Hysteria2.UpMbps != 0 || proxy.Hysteria2.DownMbps != 0 {
+		mask := &renderedFinalMask{}
+		if proxy.Hysteria2.ObfsPassword != "" {
+			mask.UDP = []renderedUDPMask{{Type: "salamander", Settings: renderedUDPMaskSettings{Password: proxy.Hysteria2.ObfsPassword}}}
+		}
+		if proxy.Hysteria2.UpMbps != 0 || proxy.Hysteria2.DownMbps != 0 {
+			params := &renderedQuicParams{}
+			// Both server implementations interpret Up as server send and Down as receive.
+			if proxy.Hysteria2.UpMbps != 0 {
+				params.BrutalUp = fmt.Sprintf("%d mbps", proxy.Hysteria2.UpMbps)
+			}
+			if proxy.Hysteria2.DownMbps != 0 {
+				params.BrutalDown = fmt.Sprintf("%d mbps", proxy.Hysteria2.DownMbps)
+			}
+			mask.QuicParams = params
+		}
+		inbound.StreamSettings.FinalMask = mask
+	}
+	return inbound, nil
 }
 
 func validateDesiredVLESSProxy(proxy desiredProxy) error {

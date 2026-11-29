@@ -11,7 +11,7 @@ import (
 var protocolKernels = map[string][]string{
 	ProtocolVLESS:       {KernelXray},
 	ProtocolShadowsocks: {KernelXray},
-	ProtocolHysteria2:   {KernelSingbox},
+	ProtocolHysteria2:   {KernelSingbox, KernelXray},
 }
 
 func supportsKernel(protocol, kernel string) bool {

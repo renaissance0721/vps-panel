@@ -1,6 +1,7 @@
 import {
   computed,
   onMounted,
+  onUnmounted,
   ref,
   watch,
 } from 'vue'
@@ -59,6 +60,10 @@ export function useProxies(props: { servers: ServerOption[]; users: import('../t
   const qrURI = ref('')
   const qrTitle = ref('')
   const qrSubtitle = ref('')
+	let migrationPollTimer: ReturnType<typeof setTimeout> | null = null
+	let migrationPollAbort: AbortController | null = null
+	let proxyLoadGeneration = 0
+	let mounted = false
 
   const proxyForm = useProxyForm(props, selectedProxy, error, run, loadProxies, showProxy)
   const { proxyFormOpen } = proxyForm
@@ -98,8 +103,9 @@ export function useProxies(props: { servers: ServerOption[]; users: import('../t
   }
 
   async function loadProxies() {
+    const generation = ++proxyLoadGeneration
     const response = await api<{ proxies: ProxyRecord[] }>('/api/proxies')
-    proxies.value = response.proxies
+    if (generation === proxyLoadGeneration) proxies.value = response.proxies
   }
 
   async function reorderProxy(value: ProxyRecord, targetID: number) {
@@ -153,9 +159,56 @@ export function useProxies(props: { servers: ServerOption[]; users: import('../t
 
   async function refreshSelectedProxy() {
     if (!selectedProxy.value) return
-    const response = await api<{ proxy: ProxyRecord }>(`/api/proxies/${selectedProxy.value.id}`)
-    selectedProxy.value = response.proxy
+    const id = selectedProxy.value.id
+    const response = await api<{ proxy: ProxyRecord }>(`/api/proxies/${id}`)
+    if (selectedProxy.value?.id === id) selectedProxy.value = response.proxy
   }
+
+  function scheduleMigrationPoll() {
+    if (!mounted || migrationPollTimer !== null || !proxies.value.some(value => value.kernel_migration?.status === 'pending')) return
+    migrationPollTimer = setTimeout(async () => {
+      migrationPollTimer = null
+      if (!mounted) return
+      try {
+        if (!submitting.value && reorderingID.value === null) {
+          const selectedWasPending = selectedProxy.value?.kernel_migration?.status === 'pending'
+          const selectedID = selectedProxy.value?.id
+          const generation = ++proxyLoadGeneration
+          const controller = new AbortController()
+          migrationPollAbort = controller
+          const response = await api<{ proxies: ProxyRecord[] }>('/api/proxies', { signal: controller.signal })
+          if (!mounted || submitting.value || reorderingID.value !== null || generation !== proxyLoadGeneration) return
+          proxies.value = response.proxies
+          if (selectedWasPending && selectedID !== undefined) {
+            const detail = await api<{ proxy: ProxyRecord }>(`/api/proxies/${selectedID}`, { signal: controller.signal })
+            if (mounted && selectedProxy.value?.id === selectedID) selectedProxy.value = detail.proxy
+          }
+        }
+      } catch {
+        // A temporary polling failure does not replace an operation error.
+      } finally {
+        migrationPollAbort = null
+        scheduleMigrationPoll()
+      }
+    }, 5000)
+  }
+
+  watch(() => proxies.value.some(value => value.kernel_migration?.status === 'pending'), pending => {
+    if (pending) scheduleMigrationPoll()
+    else if (migrationPollTimer !== null) {
+      clearTimeout(migrationPollTimer)
+      migrationPollTimer = null
+    }
+  })
+
+  onUnmounted(() => {
+    mounted = false
+    if (migrationPollTimer !== null) clearTimeout(migrationPollTimer)
+    migrationPollAbort?.abort()
+    migrationPollAbort = null
+    proxyLoadGeneration++
+    migrationPollTimer = null
+  })
 
   async function toggleProxy(value: ProxyRecord) {
     await run(async () => {
@@ -268,6 +321,7 @@ export function useProxies(props: { servers: ServerOption[]; users: import('../t
   }
 
   onMounted(async () => {
+    mounted = true
     try {
       await loadProxies()
     } catch (reason) {

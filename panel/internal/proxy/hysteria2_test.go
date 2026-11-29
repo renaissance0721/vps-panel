@@ -19,7 +19,7 @@ func TestManagedKernelProtocolCompatibility(t *testing.T) {
 		{ProtocolHysteria2, KernelSingbox, true},
 		{ProtocolVLESS, KernelSingbox, false},
 		{ProtocolShadowsocks, KernelSingbox, false},
-		{ProtocolHysteria2, KernelXray, false},
+		{ProtocolHysteria2, KernelXray, true},
 		{"unknown", KernelXray, false},
 	} {
 		if got := supportsKernel(tc.protocol, tc.kernel); got != tc.want {
@@ -39,6 +39,38 @@ func TestManagedKernelProtocolCompatibility(t *testing.T) {
 	wrongKernel := KernelXray
 	if _, _, err := service.Update(t.Context(), created.ID, UpdateInput{Kernel: &wrongKernel}); !errors.Is(err, ErrInvalidKernel) {
 		t.Fatalf("unsupported kernel migration error = %v", err)
+	}
+}
+
+func TestHysteria2KernelMigrationKeepsConfirmedKernelUntilReceipt(t *testing.T) {
+	db, service, serverID := newTestService(t)
+	if _, err := db.Exec(`INSERT INTO agents (server_id, token_hash, version, implementation, api_version, capabilities_json, registered_at, last_seen_at, created_at, updated_at)
+		VALUES (?, 'agent-token', 'test', 'vps-panel-agent', 1, '["proxy.hysteria2.singbox","proxy.hysteria2.xray","proxy.hysteria2.isolated"]', 1, 1, 1, 1)`, serverID); err != nil {
+		t.Fatal(err)
+	}
+	input := CreateInput{ServerID: serverID, Name: "HY2", Protocol: ProtocolHysteria2, Kernel: KernelSingbox, ListenPort: 443, EntryHostMode: EntryHostManual, EntryHost: "node.example.com", ServerName: "tls.example.com", TLSMode: TLSModeACME, FirstClientName: "first", Enabled: true}
+	created, _, err := service.Create(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := KernelXray
+	updated, mutation, err := service.Update(t.Context(), created.ID, UpdateInput{Kernel: &target})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Kernel != KernelSingbox || len(updated.Clients) != 1 || updated.Clients[0].ID != created.Clients[0].ID || mutation.Version <= 0 {
+		t.Fatal("migration changed the confirmed kernel or client identity")
+	}
+	var source, destination, status string
+	var version int64
+	if err := db.QueryRow(`SELECT source_kernel, target_kernel, status, requested_version FROM hysteria2_kernel_migrations WHERE proxy_id = ?`, created.ID).Scan(&source, &destination, &status, &version); err != nil {
+		t.Fatal(err)
+	}
+	if source != KernelSingbox || destination != KernelXray || status != "pending" || version != mutation.Version {
+		t.Fatal("migration request was not persisted")
+	}
+	if _, _, err := service.Update(t.Context(), created.ID, UpdateInput{Kernel: &target}); !errors.Is(err, ErrKernelMigrationPending) {
+		t.Fatalf("concurrent migration was accepted: %v", err)
 	}
 }
 

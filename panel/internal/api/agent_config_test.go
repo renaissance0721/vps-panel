@@ -104,6 +104,51 @@ func TestAgentPortHoppingRequiresDeclaredCapabilities(t *testing.T) {
 	}
 }
 
+func TestAgentHysteria2MigrationDesiredAndReceiptPreserveClients(t *testing.T) {
+	db, err := database.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	server, err := serverstore.NewService(db).Create(t.Context(), "migration")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agents := agentcontrol.NewService(db, time.Now)
+	agent, err := agents.RegisterAgent(t.Context(), server.EnrollmentToken, "test", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setAgentCapabilities(t, db, server.ID, "vps-panel-agent", []string{agentcontrol.CapabilityProxyHysteria2, agentcontrol.CapabilityProxyHysteria2Xray, agentcontrol.CapabilityHysteria2Isolated})
+	proxies := proxystore.NewService(db)
+	proxy, _, err := proxies.Create(t.Context(), proxystore.CreateInput{ServerID: server.ID, Name: "HY2", Protocol: proxystore.ProtocolHysteria2, ListenPort: 443, EntryHostMode: proxystore.EntryHostManual, EntryHost: "node.example.com", ServerName: "tls.example.com", TLSMode: proxystore.TLSModeACME, FirstClientName: "client", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := agents.GetDesiredState(t.Context(), agent.ID, server.ID)
+	if err != nil || len(initial.SingboxProxies) != 1 || len(initial.SingboxProxies[0].Clients) != 1 {
+		t.Fatal("initial Hysteria2 desired state missing")
+	}
+	oldClient := initial.SingboxProxies[0].Clients[0]
+	target := proxystore.KernelXray
+	_, mutation, err := proxies.Update(t.Context(), proxy.ID, proxystore.UpdateInput{Kernel: &target})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := agents.GetDesiredState(t.Context(), agent.ID, server.ID)
+	if err != nil || !pending.Hysteria2InventoryComplete || len(pending.Hysteria2Migrations) != 1 || pending.Hysteria2Migrations[0].RequestedVersion != mutation.Version || len(pending.SingboxProxies) != 1 {
+		t.Fatal("pending migration desired state is invalid")
+	}
+	result := agentcontrol.ConfigResult{Version: pending.Version, Status: agentcontrol.ConfigSyncSuccess, Components: map[string]string{"xray": "success", "realm": "success", "china_firewall": "success", "hy2_instances": "success"}, Hysteria2Migrations: []agentcontrol.Hysteria2MigrationResult{{ProxyID: proxy.ID, RequestedVersion: mutation.Version, Status: "success"}}}
+	if err := agents.RecordConfigResult(t.Context(), agent.ID, server.ID, result); err != nil {
+		t.Fatal(err)
+	}
+	confirmed, err := agents.GetDesiredState(t.Context(), agent.ID, server.ID)
+	if err != nil || len(confirmed.Hysteria2Migrations) != 0 || len(confirmed.Proxies) != 1 || len(confirmed.Proxies[0].Clients) != 1 || confirmed.Proxies[0].Clients[0] != oldClient {
+		t.Fatal("confirmed migration did not preserve the client")
+	}
+}
+
 func TestAgentConfigAPIAuthenticationAndInitialState(t *testing.T) {
 	db, err := database.Open(t.TempDir())
 	if err != nil {

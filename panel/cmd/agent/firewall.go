@@ -333,6 +333,9 @@ func (f *proxyFirewall) firewallComment(protocol string) string {
 		}
 		return managedRealmFirewallTCPComment
 	}
+	if f.owner != "" && f.owner != "proxy" {
+		return "vps-panel-" + f.owner + "-" + protocol
+	}
 	return firewallComment(protocol)
 }
 

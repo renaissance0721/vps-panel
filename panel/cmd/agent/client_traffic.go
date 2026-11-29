@@ -31,10 +31,11 @@ type agentClientTrafficPayload struct {
 }
 
 type xrayStatsCollector struct {
-	binaryPath string
-	configPath string
-	apiAddress string
-	runCommand func(context.Context, string, ...string) ([]byte, error)
+	binaryPath        string
+	configPath        string
+	apiAddress        string
+	runCommand        func(context.Context, string, ...string) ([]byte, error)
+	isolatedEndpoints func(context.Context) ([]string, error)
 }
 
 type clientTrafficReporter struct {
@@ -69,10 +70,11 @@ func newClientTrafficReporter(value config, client *http.Client) *clientTrafficR
 		config: value,
 		client: client,
 		collector: &xrayStatsCollector{
-			binaryPath: managedXrayBinaryPath,
-			configPath: managedXrayConfigPath,
-			apiAddress: managedXrayStatsAPIAddress,
-			runCommand: runXrayStatsCommand,
+			binaryPath:        managedXrayBinaryPath,
+			configPath:        managedXrayConfigPath,
+			apiAddress:        managedXrayStatsAPIAddress,
+			runCommand:        runXrayStatsCommand,
+			isolatedEndpoints: discoverIsolatedXrayStatsEndpoints,
 		},
 	}
 }
@@ -114,17 +116,95 @@ func (collector *xrayStatsCollector) collect(ctx context.Context) ([]agentClient
 	if err != nil {
 		return nil, fmt.Errorf("inspect managed Xray config: %w", err)
 	}
-	if !configured {
+	var addresses []string
+	if configured {
+		addresses = append(addresses, collector.apiAddress)
+	}
+	if collector.isolatedEndpoints != nil {
+		isolated, err := collector.isolatedEndpoints(ctx)
+		if err != nil {
+			return nil, err
+		}
+		addresses = append(addresses, isolated...)
+	}
+	seenAddresses := make(map[string]bool)
+	seenClients := make(map[int64]bool)
+	var all []agentClientTrafficItem
+	for _, address := range addresses {
+		if seenAddresses[address] {
+			return nil, errors.New("duplicate Xray statistics endpoint")
+		}
+		seenAddresses[address] = true
+		output, err := collector.runCommand(ctx, collector.binaryPath, "api", "statsquery", "--server="+address, "-pattern", xrayClientStatsPrefix)
+		if err != nil {
+			return nil, fmt.Errorf("query Xray client traffic: %w", err)
+		}
+		clients, err := parseXrayClientStats(output)
+		if err != nil {
+			return nil, err
+		}
+		for _, client := range clients {
+			if seenClients[client.ClientID] {
+				return nil, errors.New("client traffic appears in multiple Xray instances")
+			}
+			seenClients[client.ClientID] = true
+			all = append(all, client)
+		}
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].ClientID < all[j].ClientID })
+	return all, nil
+}
+
+func discoverIsolatedXrayStatsEndpoints(ctx context.Context) ([]string, error) {
+	environment, err := detectHostEnvironment()
+	if err != nil {
+		return nil, err
+	}
+	if environment.InitSystem != initSystemSystemd {
 		return nil, nil
 	}
-	output, err := collector.runCommand(
-		ctx, collector.binaryPath, "api", "statsquery", "--server="+collector.apiAddress,
-		"-pattern", xrayClientStatsPrefix,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("query Xray client traffic: %w", err)
+	m := &hy2Runtime{migrationDir: "/var/lib/vps-panel/agent/hy2-migrations"}
+	m.instance = func(id int64, kernel string) (*hy2Instance, error) {
+		return newHY2Instance("", environment.InitSystem, id, kernel, runXrayCommand)
 	}
-	return parseXrayClientStats(output)
+	instances, err := m.instances()
+	if err != nil {
+		return nil, err
+	}
+	var addresses []string
+	for _, instance := range instances {
+		if instance.kernel != "xray" {
+			continue
+		}
+		if pending, err := pathExists(m.migrationPath(instance.id)); err != nil {
+			return nil, err
+		} else if pending {
+			continue
+		}
+		if err := instance.requireOwned(); err != nil {
+			return nil, err
+		}
+		active, err := instance.isActive(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !active {
+			continue
+		}
+		data, exists, err := readOptionalFile(instance.configPath)
+		if err != nil || !exists {
+			return nil, errors.New("isolated Xray configuration is unavailable")
+		}
+		if _, _, err := instance.previousEndpoint(data); err != nil {
+			return nil, err
+		}
+		var config renderedXrayConfig
+		if json.Unmarshal(data, &config) != nil || !validHY2StatsAddress(config.API.Listen) {
+			return nil, errors.New("invalid isolated Xray statistics endpoint")
+		}
+		addresses = append(addresses, config.API.Listen)
+	}
+	return addresses, nil
 }
 
 func parseXrayClientStats(output []byte) ([]agentClientTrafficItem, error) {

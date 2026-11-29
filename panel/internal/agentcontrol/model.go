@@ -64,26 +64,57 @@ type AgentUpgrade struct {
 }
 
 type DesiredState struct {
-	Version               int64
-	Decommission          bool
-	BlockChinaInbound     bool
-	ChinaInboundWhitelist []string
-	OutboundPreference    string
-	XrayPurge             bool
-	RealmPurge            bool
-	Proxies               []proxystore.DesiredProxy
-	SingboxProxies        []proxystore.DesiredProxy
-	SingboxPurge          bool
-	SupportsSingbox       bool
-	SupportsHopping       bool
-	Relays                []relaystore.DesiredRelay
+	Version                    int64
+	Decommission               bool
+	BlockChinaInbound          bool
+	ChinaInboundWhitelist      []string
+	OutboundPreference         string
+	XrayPurge                  bool
+	RealmPurge                 bool
+	Proxies                    []proxystore.DesiredProxy
+	SingboxProxies             []proxystore.DesiredProxy
+	SingboxPurge               bool
+	SupportsSingbox            bool
+	SupportsHopping            bool
+	Hysteria2Migrations        []Hysteria2Migration
+	InactiveHysteria2          []InactiveHysteria2
+	Hysteria2InventoryComplete bool
+	Relays                     []relaystore.DesiredRelay
+}
+
+type InactiveHysteria2 struct {
+	ID     int64  `json:"id"`
+	Kernel string `json:"kernel"`
+}
+
+type Hysteria2Migration struct {
+	ProxyID          int64  `json:"proxy_id"`
+	SourceKernel     string `json:"source_kernel"`
+	TargetKernel     string `json:"target_kernel"`
+	RequestedVersion int64  `json:"requested_version"`
+	Enabled          bool   `json:"enabled"`
+}
+
+type Hysteria2MigrationResult struct {
+	ProxyID          int64                   `json:"proxy_id"`
+	RequestedVersion int64                   `json:"requested_version"`
+	Status           string                  `json:"status"`
+	FinalTraffic     []Hysteria2FinalTraffic `json:"final_traffic,omitempty"`
+	SourceRestarted  bool                    `json:"source_restarted,omitempty"`
+}
+
+type Hysteria2FinalTraffic struct {
+	ClientID      int64 `json:"client_id"`
+	UplinkBytes   int64 `json:"uplink_bytes"`
+	DownlinkBytes int64 `json:"downlink_bytes"`
 }
 
 type ConfigResult struct {
-	Version    int64
-	Status     string
-	Message    string
-	Components map[string]string
+	Version             int64
+	Status              string
+	Message             string
+	Components          map[string]string
+	Hysteria2Migrations []Hysteria2MigrationResult
 }
 
 type ComponentResults struct {

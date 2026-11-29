@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	proxystore "github.com/renaissance0721/vps-panel/panel/internal/proxy"
 )
 
 const (
@@ -17,6 +19,8 @@ const (
 	CapabilityProxyVLESSReality    = "proxy.vless.reality"
 	CapabilityProxyShadowsocks     = "proxy.shadowsocks"
 	CapabilityProxyHysteria2       = "proxy.hysteria2.singbox"
+	CapabilityProxyHysteria2Xray   = proxystore.Hysteria2XrayCapability
+	CapabilityHysteria2Isolated    = proxystore.Hysteria2IsolatedCapability
 	CapabilityHysteria2PortHopping = "proxy.hysteria2.port_hopping"
 	CapabilityHysteria2HoppingIPv4 = "proxy.hysteria2.port_hopping.ipv4"
 	CapabilityHysteria2HoppingIPv6 = "proxy.hysteria2.port_hopping.ipv6"

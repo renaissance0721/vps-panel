@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/renaissance0721/vps-panel/panel/internal/agentcontrol"
 	"github.com/renaissance0721/vps-panel/panel/internal/diagnostic"
 )
 
@@ -31,15 +32,18 @@ const (
 )
 
 type desiredState struct {
-	Version                 int64                `json:"version"`
-	ComponentResults        bool                 `json:"component_results"`
-	Hysteria2HoppingControl bool                 `json:"hysteria2_hopping_control"`
-	Decommission            bool                 `json:"decommission"`
-	BlockChinaInbound       bool                 `json:"block_china_inbound"`
-	ChinaInboundWhitelist   []string             `json:"china_inbound_whitelist"`
-	Xray                    desiredXrayState     `json:"xray"`
-	Singbox                 *desiredSingboxState `json:"singbox,omitempty"`
-	Realm                   desiredRealmState    `json:"realm"`
+	Version                    int64                             `json:"version"`
+	ComponentResults           bool                              `json:"component_results"`
+	Hysteria2HoppingControl    bool                              `json:"hysteria2_hopping_control"`
+	Decommission               bool                              `json:"decommission"`
+	BlockChinaInbound          bool                              `json:"block_china_inbound"`
+	ChinaInboundWhitelist      []string                          `json:"china_inbound_whitelist"`
+	Xray                       desiredXrayState                  `json:"xray"`
+	Singbox                    *desiredSingboxState              `json:"singbox,omitempty"`
+	Realm                      desiredRealmState                 `json:"realm"`
+	Hysteria2Migrations        []agentcontrol.Hysteria2Migration `json:"hysteria2_migrations,omitempty"`
+	InactiveHysteria2          []agentcontrol.InactiveHysteria2  `json:"inactive_hysteria2,omitempty"`
+	Hysteria2InventoryComplete bool                              `json:"hysteria2_inventory_complete,omitempty"`
 }
 
 type desiredSingboxState struct {
@@ -121,10 +125,11 @@ type desiredRelay struct {
 }
 
 type configResult struct {
-	Version    int64             `json:"version"`
-	Status     string            `json:"status"`
-	Message    string            `json:"message"`
-	Components map[string]string `json:"components,omitempty"`
+	Version             int64                                   `json:"version"`
+	Status              string                                  `json:"status"`
+	Message             string                                  `json:"message"`
+	Components          map[string]string                       `json:"components,omitempty"`
+	Hysteria2Migrations []agentcontrol.Hysteria2MigrationResult `json:"hysteria2_migrations,omitempty"`
 }
 
 type configSynchronizer struct {
@@ -146,6 +151,7 @@ type configSynchronizer struct {
 	firewallRetryAt       time.Time
 	firewallRetryDelay    time.Duration
 	components            map[string]string
+	hy2Results            []agentcontrol.Hysteria2MigrationResult
 }
 
 func newConfigSynchronizer(value config, client *http.Client) *configSynchronizer {
@@ -158,31 +164,120 @@ func newConfigSynchronizer(value config, client *http.Client) *configSynchronize
 	singboxACME.homeDir = "/var/lib/vps-panel/acme-singbox"
 	singbox := newSingboxManager(singboxACME)
 	hopping := newHY2HoppingManager()
+	hy2 := newHY2Runtime(singbox, xray, hopping)
 	runner := newAgentDiagnosticRunner(xray, realm)
 	var synchronizer *configSynchronizer
 	synchronizer = &configSynchronizer{config: value, client: client, renewCertificates: func(ctx context.Context) error {
 		return errors.Join(xray.renewCertificates(ctx), singbox.renewCertificates(ctx))
 	}, refreshHopping: func(ctx context.Context, state desiredState) error {
-		var proxies []desiredProxy
-		if state.Singbox != nil {
-			proxies = state.Singbox.Proxies
-		}
-		rules, err := hy2HoppingRules(proxies)
+		rules, err := hysteriaHoppingRulesForState(state)
 		if err != nil {
-			return err
-		}
-		if err := checkHoppingManagedListeners(rules, state); err != nil {
 			return err
 		}
 		return hopping.apply(ctx, rules)
 	}, diagnoseState: runner.run, chinaFirewall: chinaFirewall, now: time.Now, prepareSelfUninstall: prepareAgentSelfUninstall, applyState: func(ctx context.Context, state desiredState) error {
-		var err error
+		isolated, err := hy2.needed(ctx, state)
+		if err != nil {
+			return err
+		}
+		if isolated {
+			shared := state
+			shared.Xray.Proxies = nil
+			keepXrayBinary := false
+			for _, proxy := range state.Xray.Proxies {
+				if proxy.Protocol == "hysteria2" {
+					keepXrayBinary = true
+				} else {
+					shared.Xray.Proxies = append(shared.Xray.Proxies, proxy)
+				}
+			}
+			for _, migration := range state.Hysteria2Migrations {
+				keepXrayBinary = keepXrayBinary || migration.TargetKernel == "xray"
+			}
+			shared.Xray.Enabled = len(shared.Xray.Proxies) != 0
+			if keepXrayBinary {
+				shared.Xray.Purge = false
+			}
+			applyXray := func(ctx context.Context, _ desiredState) error { return xray.apply(ctx, shared) }
+			applyRealm := realm.apply
+			deferMigration := false
+			{
+				var xrayCandidate, realmCandidate []byte
+				if shared.Xray.Enabled {
+					xrayCandidate, err = renderManagedXrayConfig(shared.Xray.Proxies, shared.Xray.OutboundPreference)
+					if err != nil {
+						return err
+					}
+				}
+				if state.Realm.Enabled {
+					realmCandidate, err = renderManagedRealmConfig(state.Realm.Relays)
+					if err != nil {
+						return err
+					}
+				}
+				xrayMatches, err := managedConfigurationMatches(ctx, xray.configPath, shared.Xray.Enabled, xrayCandidate, xray.serviceManager())
+				if err != nil {
+					return err
+				}
+				realmMatches, err := managedConfigurationMatches(ctx, realm.configPath, state.Realm.Enabled, realmCandidate, realm.serviceManager())
+				if err != nil {
+					return err
+				}
+				if xrayMatches {
+					applyXray = func(ctx context.Context, _ desiredState) error {
+						return xray.reconcileFirewall(ctx, expectedProxyFirewallRules(shared.Xray.Proxies))
+					}
+					xray.acmeDomains = nil
+					for _, proxy := range shared.Xray.Proxies {
+						if proxy.Security == "tls" && desiredTLSMode(proxy.TLS) == "acme" {
+							xray.acmeDomains = append(xray.acmeDomains, proxy.ServerName)
+						}
+					}
+				} else if len(state.Hysteria2Migrations) != 0 {
+					deferMigration = true
+				}
+				if realmMatches {
+					applyRealm = func(ctx context.Context, _ desiredRealmState) error {
+						return realm.reconcileFirewall(ctx, expectedRealmFirewallRules(state.Realm.Relays))
+					}
+				} else if len(state.Hysteria2Migrations) != 0 {
+					deferMigration = true
+				}
+			}
+			synchronizer.components, err = applyManagedComponents(ctx, state, applyXray, applyRealm, chinaFirewall)
+			if err != nil {
+				synchronizer.components["singbox"] = "unknown"
+				synchronizer.components["hy2_instances"] = "unknown"
+				synchronizer.components["hy2_port_hopping"] = "unknown"
+				return err
+			}
+			if deferMigration {
+				synchronizer.components["singbox"] = "unknown"
+				synchronizer.components["hy2_instances"] = "unknown"
+				synchronizer.components["hy2_port_hopping"] = "unknown"
+				return errors.New("other managed configuration changed; Hysteria2 migration will retry after synchronization")
+			}
+			synchronizer.hy2Results, err = hy2.apply(ctx, state, func(ctx context.Context) error { return synchronizer.refreshHopping(ctx, state) })
+			if err != nil {
+				synchronizer.components["singbox"] = "failed"
+				synchronizer.components["hy2_instances"] = "failed"
+				synchronizer.components["hy2_port_hopping"] = "failed"
+				return err
+			}
+			synchronizer.components["singbox"] = "success"
+			synchronizer.components["hy2_instances"] = "success"
+			synchronizer.components["hy2_port_hopping"] = "success"
+			return nil
+		}
 		synchronizer.components, err = applyManagedComponents(ctx, state, xray.apply, realm.apply, chinaFirewall)
 		return errors.Join(err, applySingboxAndHopping(ctx, state, singbox, synchronizer.refreshHopping, synchronizer.components))
 	}, applyDecommission: func(ctx context.Context, state desiredState) error {
 		if state.BlockChinaInbound || state.Xray.Enabled || !state.Xray.Purge || len(state.Xray.Proxies) != 0 ||
 			state.Realm.Enabled || !state.Realm.Purge || len(state.Realm.Relays) != 0 {
 			return errUnsupportedManagedConfig
+		}
+		if err := hy2.purge(ctx); err != nil {
+			return err
 		}
 		if err := xray.purge(ctx); err != nil {
 			return err
@@ -211,6 +306,58 @@ func newConfigSynchronizer(value config, client *http.Client) *configSynchronize
 		return nil
 	}}
 	return synchronizer
+}
+
+func hysteriaHoppingRulesForState(state desiredState) ([]hy2HoppingRule, error) {
+	var proxies []desiredProxy
+	if state.Singbox != nil {
+		proxies = append(proxies, state.Singbox.Proxies...)
+	}
+	for _, proxy := range state.Xray.Proxies {
+		if proxy.Protocol == "hysteria2" {
+			proxies = append(proxies, proxy)
+		}
+	}
+	seen := make(map[int64]bool, len(proxies))
+	for _, proxy := range proxies {
+		if seen[proxy.ID] {
+			return nil, errUnsupportedManagedConfig
+		}
+		seen[proxy.ID] = true
+	}
+	rules, err := hy2HoppingRules(proxies)
+	if err != nil {
+		return nil, err
+	}
+	if err = checkHoppingManagedListeners(rules, state); err != nil {
+		return nil, err
+	}
+	return rules, nil
+}
+
+// During a Hy2 migration, avoid restarting unrelated shared services merely
+// because their listener health checks are transient. Changed shared configs
+// are synchronized first and the migration is retried on the next poll.
+func managedConfigurationMatches(ctx context.Context, path string, enabled bool, candidate []byte, service serviceManager) (bool, error) {
+	current, exists, err := readOptionalFile(path)
+	if err != nil {
+		return false, err
+	}
+	if enabled && (!exists || !bytes.Equal(current, candidate)) || !enabled && exists {
+		return false, nil
+	}
+	unitExists, err := pathExists(service.Path())
+	if err != nil {
+		return false, err
+	}
+	if !unitExists {
+		return !enabled, nil
+	}
+	active, err := (&hy2Instance{service: service}).isActive(ctx)
+	if err != nil {
+		return false, err
+	}
+	return active == enabled, nil
 }
 
 func checkHoppingManagedListeners(rules []hy2HoppingRule, state desiredState) error {
@@ -358,10 +505,12 @@ func (s *configSynchronizer) sync(ctx context.Context) error {
 		}
 	} else {
 		s.components = nil
+		s.hy2Results = nil
 		applyErr = s.applyState(applyContext, state)
 	}
 	cancelApply()
 	result := configResult{Version: state.Version, Status: "success"}
+	result.Hysteria2Migrations = s.hy2Results
 	if state.ComponentResults && !state.Decommission {
 		result.Components = s.components
 	}
@@ -408,7 +557,13 @@ func (s *configSynchronizer) sync(ctx context.Context) error {
 		}
 		log.Print("Agent self-uninstall scheduled")
 	}
-	s.lastSuccessfulVersion = state.Version
+	if len(result.Hysteria2Migrations) != 0 {
+		// Fetch once more so that the Panel's confirmed kernel is observed
+		// before the coordinator discards its rollback journal.
+		s.lastSuccessfulVersion = 0
+	} else {
+		s.lastSuccessfulVersion = state.Version
+	}
 	return nil
 }
 

@@ -12,7 +12,7 @@ import (
 
 func TestAgentSystemdSandboxRequiresEachSingboxPath(t *testing.T) {
 	base := "/opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent"
-	paths := []string{"/opt/vps-panel/sing-box", "/etc/vps-panel/sing-box", "/etc/vps-panel/acme/sing-box", "/var/lib/vps-panel/acme-singbox"}
+	paths := []string{"/opt/vps-panel/sing-box", "/etc/vps-panel/sing-box", "/etc/vps-panel/acme/sing-box", "/var/lib/vps-panel/acme-singbox", "/etc/vps-panel/hy2"}
 	all := base + " " + strings.Join(paths, " ")
 	if !hasAgentWritablePaths(all) {
 		t.Fatal("complete sandbox was rejected")
@@ -74,6 +74,65 @@ func TestAgentSystemdMigrationUpgradesPreviousDropInWithoutTouchingOtherFiles(t 
 	}
 }
 
+func TestAgentSystemdMigrationAddsHY2PathToPreviousSandbox(t *testing.T) {
+	restore := replaceAgentMigrationDependencies(t)
+	defer restore()
+	root := t.TempDir()
+	agentSystemdMigrationRoot = root
+	agentSystemdDropInPath = filepath.Join(root, "service.d", "realm.conf")
+	if err := os.MkdirAll(filepath.Dir(agentSystemdDropInPath), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(agentSystemdDropInPath, []byte(agentPreHY2SandboxDropIn), 0644); err != nil {
+		t.Fatal(err)
+	}
+	paths := strings.TrimSpace(strings.TrimPrefix(agentPreHY2SandboxDropIn, "[Service]\nReadWritePaths="))
+	runAgentMigrationCommand = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		if len(args) > 0 && args[0] == "daemon-reload" {
+			paths = strings.TrimSpace(strings.TrimPrefix(agentSystemdSandboxDropIn, "[Service]\nReadWritePaths="))
+		}
+		return []byte(paths), nil
+	}
+	if _, err := applyAgentSystemdSandboxMigration(); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(agentSystemdDropInPath); err != nil || string(data) != agentSystemdSandboxDropIn {
+		t.Fatal("previous Agent sandbox was not upgraded safely")
+	}
+	if info, err := os.Stat(rootedPath(root, "/etc/vps-panel/hy2")); err != nil || !info.IsDir() {
+		t.Fatal("Hysteria2 configuration directory was not created")
+	}
+}
+
+func TestAgentSystemdPreservesExistingHY2Directory(t *testing.T) {
+	restore := replaceAgentMigrationDependencies(t)
+	defer restore()
+	root := t.TempDir()
+	agentSystemdMigrationRoot = root
+	dir := rootedPath(root, "/etc/vps-panel/hy2")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	foreign := filepath.Join(dir, "user-file")
+	if err := os.WriteFile(foreign, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareAgentSystemdDirectories(); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(dir)
+	if err != nil || before.Mode().Perm() != after.Mode().Perm() {
+		t.Fatal("existing Hysteria2 directory permissions changed")
+	}
+	if data, err := os.ReadFile(foreign); err != nil || string(data) != "keep" {
+		t.Fatal("existing Hysteria2 directory content changed")
+	}
+}
+
 func TestAgentSystemdSandboxMigrationInstallsDropInAndRunsOnlyOnce(t *testing.T) {
 	restore := replaceAgentMigrationDependencies(t)
 	defer restore()
@@ -100,7 +159,7 @@ func TestAgentSystemdSandboxMigrationInstallsDropInAndRunsOnlyOnce(t *testing.T)
 		command := strings.Join(append([]string{name}, arguments...), " ")
 		commands = append(commands, command)
 		if command == "systemctl daemon-reload" {
-			currentPaths = oldPaths + "/opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox\n"
+			currentPaths = oldPaths + "/opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox /etc/vps-panel/hy2\n"
 			return nil, nil
 		}
 		return []byte(currentPaths), nil
@@ -181,7 +240,7 @@ func TestAgentSystemdSandboxMigrationNoOpsWhenAlreadyCompatible(t *testing.T) {
 		return hostEnvironment{InitSystem: initSystemSystemd, Libc: libcGlibc}, nil
 	}
 	runAgentMigrationCommand = func(context.Context, string, ...string) ([]byte, error) {
-		return []byte("/opt/vps-panel/agent /opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox /etc/systemd/system\n"), nil
+		return []byte("/opt/vps-panel/agent /opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox /etc/vps-panel/hy2 /etc/systemd/system\n"), nil
 	}
 	scheduleAgentMigrationRestart = func(string) error {
 		t.Fatal("compatible systemd sandbox scheduled a restart")
@@ -235,7 +294,7 @@ func TestAgentSystemdSandboxExtendsExistingRealmDropInForACMEAndAgentState(t *te
 	paths := "/opt/vps-panel/realm /etc/vps-panel/realm"
 	runAgentMigrationCommand = func(_ context.Context, _ string, arguments ...string) ([]byte, error) {
 		if len(arguments) > 0 && arguments[0] == "daemon-reload" {
-			paths += " /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox"
+			paths += " /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox /etc/vps-panel/hy2"
 			return nil, nil
 		}
 		return []byte(paths), nil
@@ -269,7 +328,7 @@ func TestAgentSystemdSandboxExtendsExistingRealmAndACMEDropInForAgentState(t *te
 	paths := "/opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme"
 	runAgentMigrationCommand = func(_ context.Context, _ string, arguments ...string) ([]byte, error) {
 		if len(arguments) > 0 && arguments[0] == "daemon-reload" {
-			paths += " /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox"
+			paths += " /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox /etc/vps-panel/hy2"
 			return nil, nil
 		}
 		return []byte(paths), nil
@@ -379,7 +438,7 @@ func TestAgentSystemdSandboxMigrationReportsWriteAndReloadFailures(t *testing.T)
 				return nil, nil
 			}
 			if reloaded {
-				return []byte("/opt/vps-panel/agent /opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox /etc/systemd/system\n"), nil
+				return []byte("/opt/vps-panel/agent /opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox /etc/vps-panel/hy2 /etc/systemd/system\n"), nil
 			}
 			return []byte("/opt/vps-panel/agent /etc/systemd/system\n"), nil
 		}
@@ -498,7 +557,7 @@ func TestAgentSystemdMigrationPreparesMissingDirectoriesWithoutOverwritingConfig
 			paths := "/opt/vps-panel/agent /opt/vps-panel/xray /etc/vps-panel/xray /etc/systemd/system"
 			runAgentMigrationCommand = func(_ context.Context, _ string, args ...string) ([]byte, error) {
 				if len(args) > 0 && args[0] == "daemon-reload" {
-					paths += " /opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox"
+					paths += " /opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox /etc/vps-panel/hy2"
 					return nil, nil
 				}
 				return []byte(paths), nil
@@ -537,7 +596,7 @@ func TestAgentSystemdMigrationWithCompatibleUnitStillCreatesMissingDirectories(t
 		if len(arguments) != 0 && arguments[0] == "daemon-reload" {
 			t.Fatal("compatible unit was rewritten")
 		}
-		return []byte("/opt/vps-panel/agent /opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox"), nil
+		return []byte("/opt/vps-panel/agent /opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox /etc/vps-panel/hy2"), nil
 	}
 	scheduleAgentMigrationRestart = func(backup string) error {
 		_, err := applyAgentSystemdSandboxMigration()
@@ -592,7 +651,7 @@ func TestAgentSystemdMigrationPreservesOldBinaryForRollback(t *testing.T) {
 	paths := "/opt/vps-panel/agent /etc/systemd/system"
 	runAgentMigrationCommand = func(_ context.Context, _ string, arguments ...string) ([]byte, error) {
 		if len(arguments) > 0 && arguments[0] == "daemon-reload" {
-			paths += " /opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox"
+			paths += " /opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox /etc/vps-panel/hy2"
 			return nil, nil
 		}
 		return []byte(paths), nil
@@ -644,7 +703,7 @@ func TestSuccessfulSystemdMigrationKeepsStagedBackupUntilAgentHeartbeat(t *testi
 	detectUpgradeHostEnvironment = systemdMigrationTestEnvironment
 	waitForAgentMigrationRestart = func() {}
 	runAgentMigrationCommand = func(context.Context, string, ...string) ([]byte, error) {
-		return []byte("/opt/vps-panel/agent /opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox"), nil
+		return []byte("/opt/vps-panel/agent /opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox /etc/vps-panel/hy2"), nil
 	}
 	runAgentServiceCommand = func(context.Context, string, ...string) ([]byte, error) { return nil, nil }
 	if err := runAgentSystemdMigrationRestart([]string{"--backup", backup}); err != nil {
@@ -718,7 +777,7 @@ func TestLegacyStagedVersionCheckBootstrapsRealmBeforeOldUpgradeHelperRestarts(t
 	paths := "/opt/vps-panel/agent /opt/vps-panel/xray /etc/vps-panel/xray /etc/systemd/system"
 	runAgentMigrationCommand = func(_ context.Context, _ string, arguments ...string) ([]byte, error) {
 		if len(arguments) > 0 && arguments[0] == "daemon-reload" {
-			paths += " /opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox"
+			paths += " /opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox /etc/vps-panel/hy2"
 			return nil, nil
 		}
 		return []byte(paths), nil
@@ -787,7 +846,7 @@ func TestStagedSystemdBootstrapUpgradesExistingRealmAndACMEUnit(t *testing.T) {
 	paths := "/opt/vps-panel/agent /opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme"
 	runAgentMigrationCommand = func(_ context.Context, _ string, arguments ...string) ([]byte, error) {
 		if len(arguments) > 0 && arguments[0] == "daemon-reload" {
-			paths += " /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox"
+			paths += " /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox /etc/vps-panel/hy2"
 			return nil, nil
 		}
 		return []byte(paths), nil
@@ -885,7 +944,7 @@ func TestAgentSystemdMigrationRollsBackWhenNewServiceDiesAfterInitialActiveCheck
 	paths := "/opt/vps-panel/agent /etc/systemd/system"
 	runAgentMigrationCommand = func(_ context.Context, _ string, arguments ...string) ([]byte, error) {
 		if len(arguments) > 0 && arguments[0] == "daemon-reload" {
-			paths += " /opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox"
+			paths += " /opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox /etc/vps-panel/hy2"
 			return nil, nil
 		}
 		return []byte(paths), nil

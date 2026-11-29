@@ -2,6 +2,7 @@ import type { NodeRole } from '../node'
 import {
   computed,
   ref,
+  watch,
 } from 'vue'
 import {
   type ProxyProtocol,
@@ -43,6 +44,9 @@ export function useProxyForm(props: { servers: ServerOption[] }, selectedProxy: 
   const proxyEnabled = ref(true)
   const proxyProtocol = ref<ProxyProtocol>('vless')
   const proxyKernel = ref<'xray' | 'sing-box'>('xray')
+  const originalKernel = ref<'xray' | 'sing-box'>('xray')
+  const originalNodeRole = ref<NodeRole>('direct')
+  const proxyKernelMigrationPending = ref(false)
   const proxyMethod = ref<ShadowsocksMethod>('2022-blake3-aes-128-gcm')
   const proxyUpMbps = ref(0)
   const proxyDownMbps = ref(0)
@@ -77,11 +81,15 @@ export function useProxyForm(props: { servers: ServerOption[] }, selectedProxy: 
 	const selectedServerIPv6Status = computed(() => serverIPv6StatusMessage(selectedServer.value))
   const proxyVLESSRealitySupported = computed(() => selectedServer.value === null || agentSupportsCapability(selectedServer.value, agentCapabilities.proxyVLESSReality))
   const proxyHysteria2Supported = computed(() => selectedServer.value !== null && agentDeclaresCapability(selectedServer.value, agentCapabilities.proxyHysteria2))
+  const proxyHysteria2XraySupported = computed(() => selectedServer.value !== null &&
+    agentDeclaresCapability(selectedServer.value, agentCapabilities.proxyHysteria2Xray) &&
+    agentDeclaresCapability(selectedServer.value, agentCapabilities.proxyHysteria2Isolated))
+  const proxyKernelChange = computed(() => proxyFormMode.value === 'edit' && proxyProtocol.value === 'hysteria2' && proxyKernel.value !== originalKernel.value)
   const proxyPortHoppingSupported = computed(() => selectedServer.value !== null &&
     agentDeclaresCapability(selectedServer.value, agentCapabilities.proxyHysteria2PortHopping) &&
     agentDeclaresCapability(selectedServer.value, proxyListenFamily.value === 'ipv6' ? agentCapabilities.proxyHysteria2HoppingIPv6 : agentCapabilities.proxyHysteria2HoppingIPv4))
-  const proxyTLSACMESupported = computed(() => proxyProtocol.value === 'hysteria2' ? proxyHysteria2Supported.value : selectedServer.value === null || agentSupportsCapability(selectedServer.value, agentCapabilities.proxyVLESSTLSACME))
-  const proxyTLSManualSupported = computed(() => proxyProtocol.value === 'hysteria2' ? proxyHysteria2Supported.value : selectedServer.value === null || agentSupportsCapability(selectedServer.value, agentCapabilities.proxyVLESSTLSManual))
+  const proxyTLSACMESupported = computed(() => proxyProtocol.value === 'hysteria2' ? (proxyKernel.value === 'xray' ? proxyHysteria2XraySupported.value : proxyHysteria2Supported.value) : selectedServer.value === null || agentSupportsCapability(selectedServer.value, agentCapabilities.proxyVLESSTLSACME))
+  const proxyTLSManualSupported = computed(() => proxyProtocol.value === 'hysteria2' ? (proxyKernel.value === 'xray' ? proxyHysteria2XraySupported.value : proxyHysteria2Supported.value) : selectedServer.value === null || agentSupportsCapability(selectedServer.value, agentCapabilities.proxyVLESSTLSManual))
   const proxyVLESSSupported = computed(() => proxyVLESSRealitySupported.value || proxyTLSACMESupported.value || proxyTLSManualSupported.value)
   const proxyTLSSupported = computed(() => proxyTLSACMESupported.value || proxyTLSManualSupported.value)
   const proxyShadowsocksSupported = computed(() => selectedServer.value === null || agentSupportsCapability(selectedServer.value, agentCapabilities.proxyShadowsocks))
@@ -93,10 +101,10 @@ export function useProxyForm(props: { servers: ServerOption[] }, selectedProxy: 
     proxyUpMbps.value, proxyDownMbps.value, proxyObfsEnabled.value, proxyObfsPassword.value,
     proxyPortHoppingEnabled.value, proxyPortHoppingStart.value, proxyPortHoppingEnd.value,
   ]))
-  const proxyRoleOnlyUpdate = computed(() => proxyFormMode.value === 'edit' && runtimeFields.value === originalRuntimeFields.value)
+  const proxyRoleOnlyUpdate = computed(() => proxyFormMode.value === 'edit' && !proxyKernelChange.value && runtimeFields.value === originalRuntimeFields.value)
   const proxyCapabilityWarning = computed(() => {
     if (proxyProtocol.value === 'hysteria2') {
-      if (!proxyHysteria2Supported.value) return '当前 Agent 不支持 Hysteria2，请先升级 Agent'
+      if (proxyKernel.value === 'xray' ? !proxyHysteria2XraySupported.value : !proxyHysteria2Supported.value) return '当前 Agent 不支持所选 Hysteria2 内核，请先升级 Agent'
       if (proxyPortHoppingEnabled.value && !proxyPortHoppingSupported.value) return '当前 Agent 不支持端口跳跃，请先升级 Agent'
       return ''
     }
@@ -138,6 +146,12 @@ export function useProxyForm(props: { servers: ServerOption[] }, selectedProxy: 
     syncCreateProxyEntryHost()
   }
 
+  function onProxyProtocolChange() {
+    if (proxyFormMode.value === 'create') proxyKernel.value = proxyProtocol.value === 'hysteria2' ? 'sing-box' : 'xray'
+  }
+
+  watch(proxyProtocol, onProxyProtocolChange, { flush: 'sync' })
+
 	function onProxyFamilyChange() {
 	  if (proxyListenFamily.value === 'ipv6' && !selectedServerSupportsIPv6Listener.value) {
 	    proxyListenFamily.value = 'ipv4'
@@ -159,6 +173,7 @@ export function useProxyForm(props: { servers: ServerOption[] }, selectedProxy: 
     editingProxyID.value = value.id
     proxyName.value = value.name
     proxyNodeRole.value = value.node_role
+    originalNodeRole.value = value.node_role
     proxyServerID.value = value.server_id
     proxyPort.value = value.listen_port
 	proxyListenFamily.value = value.listen_family
@@ -169,6 +184,8 @@ export function useProxyForm(props: { servers: ServerOption[] }, selectedProxy: 
     proxyEnabled.value = value.enabled
     proxyProtocol.value = value.protocol
     proxyKernel.value = value.kernel
+    originalKernel.value = value.kernel
+    proxyKernelMigrationPending.value = value.kernel_migration?.status === 'pending'
     proxyMethod.value = value.config.method ?? '2022-blake3-aes-128-gcm'
     proxyUpMbps.value = value.config.up_mbps ?? 0
     proxyDownMbps.value = value.config.down_mbps ?? 0
@@ -193,6 +210,7 @@ export function useProxyForm(props: { servers: ServerOption[] }, selectedProxy: 
     originalRuntimeFields.value = ''
     proxyName.value = ''
     proxyNodeRole.value = 'direct'
+    originalNodeRole.value = 'direct'
     proxyPort.value = 443
 	proxyListenFamily.value = 'ipv4'
     proxyEntryHostMode.value = 'auto'
@@ -200,6 +218,8 @@ export function useProxyForm(props: { servers: ServerOption[] }, selectedProxy: 
     proxyEnabled.value = true
     proxyProtocol.value = 'vless'
     proxyKernel.value = 'xray'
+    originalKernel.value = 'xray'
+    proxyKernelMigrationPending.value = false
     proxyMethod.value = '2022-blake3-aes-128-gcm'
     proxyUpMbps.value = 0
     proxyDownMbps.value = 0
@@ -220,6 +240,14 @@ export function useProxyForm(props: { servers: ServerOption[] }, selectedProxy: 
   }
 
   async function saveProxy() {
+	if (proxyKernelMigrationPending.value) {
+	  error.value = '该节点的内核切换正在进行，请等待结果'
+	  return
+	}
+	if (proxyKernelChange.value && (runtimeFields.value !== originalRuntimeFields.value || proxyNodeRole.value !== originalNodeRole.value)) {
+	  error.value = '请先单独切换内核，再修改其他节点设置'
+	  return
+	}
 	if (!proxyRoleOnlyUpdate.value && proxyEnabled.value && proxyCapabilityWarning.value) {
 	  error.value = proxyCapabilityWarning.value
 	  return
@@ -296,7 +324,7 @@ export function useProxyForm(props: { servers: ServerOption[] }, selectedProxy: 
           reality_target: proxyRealityTarget.value,
         }
         : proxyProtocol.value === 'hysteria2' ? {
-          kernel: 'sing-box', security: 'tls', server_name: proxyServerName.value, tls_mode: proxyTLSMode.value,
+          kernel: proxyKernel.value, security: 'tls', server_name: proxyServerName.value, tls_mode: proxyTLSMode.value,
           ...(proxyTLSMode.value === 'manual' ? { certificate: proxyCertificate.value, private_key: proxyPrivateKey.value } : {}),
           up_mbps: proxyUpMbps.value, down_mbps: proxyDownMbps.value,
           port_hopping_enabled: proxyPortHoppingEnabled.value,
@@ -322,7 +350,7 @@ export function useProxyForm(props: { servers: ServerOption[] }, selectedProxy: 
       } else {
         const response = await api<{ proxy: ProxyRecord }>(`/api/proxies/${editingProxyID.value}`, {
           method: 'PATCH',
-          body: JSON.stringify(proxyRoleOnlyUpdate.value ? { node_role: proxyNodeRole.value } : { ...common, ...protocolConfig }),
+          body: JSON.stringify(proxyKernelChange.value ? { kernel: proxyKernel.value } : proxyRoleOnlyUpdate.value ? { node_role: proxyNodeRole.value } : { ...common, ...protocolConfig }),
         })
         value = response.proxy
       }
@@ -348,6 +376,9 @@ export function useProxyForm(props: { servers: ServerOption[] }, selectedProxy: 
     proxyEnabled,
     proxyProtocol,
     proxyKernel,
+    proxyKernelChange,
+    proxyKernelMigrationPending,
+    proxyHysteria2XraySupported,
     proxyMethod,
     proxyUpMbps,
     proxyDownMbps,
@@ -383,6 +414,7 @@ export function useProxyForm(props: { servers: ServerOption[] }, selectedProxy: 
     proxyCapabilityWarning,
     openCreateProxy,
     onProxyServerChange,
+	 onProxyProtocolChange,
 	onProxyFamilyChange,
     openEditProxy,
     resetProxyForm,

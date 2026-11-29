@@ -60,27 +60,34 @@ type updateProxyRequest struct {
 }
 
 type proxyResponse struct {
-	NodeRole         string                  `json:"node_role"`
-	ID               int64                   `json:"id"`
-	ServerID         int64                   `json:"server_id"`
-	ServerName       string                  `json:"server_name"`
-	ServerIPv4       []string                `json:"server_ipv4"`
-	ServerIPv6       []string                `json:"server_ipv6"`
-	ServerPublicIPv4 string                  `json:"server_public_ipv4"`
-	ServerPublicIPv6 string                  `json:"server_public_ipv6"`
-	Name             string                  `json:"name"`
-	Protocol         string                  `json:"protocol"`
-	Kernel           string                  `json:"kernel"`
-	ListenPort       int                     `json:"listen_port"`
-	ListenFamily     string                  `json:"listen_family"`
-	EntryHostMode    string                  `json:"entry_host_mode"`
-	EntryHost        string                  `json:"entry_host"`
-	EntryAddress     string                  `json:"entry_address"`
-	Enabled          bool                    `json:"enabled"`
-	Config           proxyConfigResponse     `json:"config"`
-	Clients          []clientSummaryResponse `json:"clients,omitempty"`
-	CreatedAt        time.Time               `json:"created_at"`
-	UpdatedAt        time.Time               `json:"updated_at"`
+	NodeRole         string                        `json:"node_role"`
+	ID               int64                         `json:"id"`
+	ServerID         int64                         `json:"server_id"`
+	ServerName       string                        `json:"server_name"`
+	ServerIPv4       []string                      `json:"server_ipv4"`
+	ServerIPv6       []string                      `json:"server_ipv6"`
+	ServerPublicIPv4 string                        `json:"server_public_ipv4"`
+	ServerPublicIPv6 string                        `json:"server_public_ipv6"`
+	Name             string                        `json:"name"`
+	Protocol         string                        `json:"protocol"`
+	Kernel           string                        `json:"kernel"`
+	KernelMigration  *proxyKernelMigrationResponse `json:"kernel_migration,omitempty"`
+	ListenPort       int                           `json:"listen_port"`
+	ListenFamily     string                        `json:"listen_family"`
+	EntryHostMode    string                        `json:"entry_host_mode"`
+	EntryHost        string                        `json:"entry_host"`
+	EntryAddress     string                        `json:"entry_address"`
+	Enabled          bool                          `json:"enabled"`
+	Config           proxyConfigResponse           `json:"config"`
+	Clients          []clientSummaryResponse       `json:"clients,omitempty"`
+	CreatedAt        time.Time                     `json:"created_at"`
+	UpdatedAt        time.Time                     `json:"updated_at"`
+}
+
+type proxyKernelMigrationResponse struct {
+	TargetKernel     string `json:"target_kernel"`
+	Status           string `json:"status"`
+	RequestedVersion int64  `json:"requested_version"`
 }
 
 type proxyConfigResponse struct {
@@ -120,6 +127,9 @@ func toProxyResponse(value proxystore.Proxy) proxyResponse {
 			UpMbps: value.Config.UpMbps, DownMbps: value.Config.DownMbps, ObfsEnabled: value.Config.ObfsEnabled,
 			PortHoppingEnabled: value.Config.PortHoppingEnabled, PortHoppingStart: value.Config.PortHoppingStart, PortHoppingEnd: value.Config.PortHoppingEnd,
 		},
+	}
+	if value.KernelMigration != nil {
+		response.KernelMigration = &proxyKernelMigrationResponse{TargetKernel: value.KernelMigration.TargetKernel, Status: value.KernelMigration.Status, RequestedVersion: value.KernelMigration.RequestedVersion}
 	}
 	if value.Clients != nil {
 		response.Clients = make([]clientSummaryResponse, 0, len(value.Clients))

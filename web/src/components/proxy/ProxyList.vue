@@ -68,10 +68,13 @@ function proxyEntryLabel(value: ProxyRecord) {
 }
 
 function kernelApplyStatus(value: ProxyRecord) {
+	if (value.kernel_migration?.status === 'pending') return '内核切换中'
+	if (value.kernel_migration?.status === 'failed') return '内核切换失败，保留原内核'
   const server = servers.value.find((item) => item.id === value.server_id)
   const components = server?.agent_config_components
   if (!server || !components || components.version !== server.desired_state_version) return '应用状态未知或待同步'
-  const status = components.statuses[value.kernel === 'sing-box' ? 'singbox' : 'xray']
+  const status = value.protocol === 'hysteria2' && components.statuses.hy2_instances
+    ? components.statuses.hy2_instances : components.statuses[value.kernel === 'sing-box' ? 'singbox' : 'xray']
   return status === 'success' ? '内核配置已应用' : status === 'failed' ? '内核应用失败' : '应用状态未知'
 }
 
@@ -79,7 +82,8 @@ function kernelApplyError(value: ProxyRecord) {
   const server = servers.value.find((item) => item.id === value.server_id)
   const components = server?.agent_config_components
   if (!server || !components || components.version !== server.desired_state_version ||
-      components.statuses[value.kernel === 'sing-box' ? 'singbox' : 'xray'] !== 'failed') return ''
+      (value.protocol === 'hysteria2' && components.statuses.hy2_instances
+        ? components.statuses.hy2_instances : components.statuses[value.kernel === 'sing-box' ? 'singbox' : 'xray']) !== 'failed') return ''
   return server.agent_config_sync_error || ''
 }
 

@@ -16,7 +16,8 @@ const (
 	agentSystemdMigrationRestartCommand = "_migrate-systemd-sandbox"
 	agentSystemdMigrationOutputMax      = 4 << 10
 	agentSystemdMigrationTimeout        = 10 * time.Second
-	agentSystemdSandboxDropIn           = "[Service]\nReadWritePaths=/opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox\n"
+	agentSystemdSandboxDropIn           = "[Service]\nReadWritePaths=/opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox /etc/vps-panel/hy2\n"
+	agentPreHY2SandboxDropIn            = "[Service]\nReadWritePaths=/opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent /opt/vps-panel/sing-box /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox\n"
 	agentPreviousSandboxDropIn          = "[Service]\nReadWritePaths=/opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme /var/lib/vps-panel/agent\n"
 	agentRealmSandboxDropIn             = "[Service]\nReadWritePaths=/opt/vps-panel/realm /etc/vps-panel/realm /opt/vps-panel/acme /var/lib/vps-panel/acme\n"
 	agentLegacyRealmSandboxDropIn       = "[Service]\nReadWritePaths=/opt/vps-panel/realm /etc/vps-panel/realm\n"
@@ -81,8 +82,14 @@ func failAgentSystemdMigration(backup string, migrationErr error) error {
 }
 
 func agentSystemdDirectoriesReady() (bool, error) {
-	for _, directory := range []string{"/opt/vps-panel/agent", "/opt/vps-panel/xray", "/etc/vps-panel/xray", "/opt/vps-panel/realm", "/etc/vps-panel/realm", "/opt/vps-panel/acme", "/var/lib/vps-panel/acme", "/var/lib/vps-panel/agent", "/opt/vps-panel/sing-box", "/etc/vps-panel/sing-box", "/etc/vps-panel/acme/sing-box", "/var/lib/vps-panel/acme-singbox"} {
-		info, err := os.Stat(rootedPath(agentSystemdMigrationRoot, directory))
+	for _, directory := range []string{"/opt/vps-panel/agent", "/opt/vps-panel/xray", "/etc/vps-panel/xray", "/opt/vps-panel/realm", "/etc/vps-panel/realm", "/opt/vps-panel/acme", "/var/lib/vps-panel/acme", "/var/lib/vps-panel/agent", "/opt/vps-panel/sing-box", "/etc/vps-panel/sing-box", "/etc/vps-panel/hy2", "/etc/vps-panel/acme/sing-box", "/var/lib/vps-panel/acme-singbox"} {
+		path := rootedPath(agentSystemdMigrationRoot, directory)
+		if directory == "/etc/vps-panel/hy2" {
+			if err := checkHY2PathAncestors(path); err != nil {
+				return false, err
+			}
+		}
+		info, err := os.Stat(path)
 		if errors.Is(err, os.ErrNotExist) {
 			return false, nil
 		}
@@ -109,12 +116,23 @@ func prepareAgentSystemdDirectories() error {
 		{"/etc/vps-panel/xray", 0o700},
 		{"/etc/vps-panel/realm", 0o700},
 		{"/etc/vps-panel/sing-box", 0o700},
+		{"/etc/vps-panel/hy2", 0o700},
 		{"/etc/vps-panel/acme/sing-box", 0o700},
 		{"/var/lib/vps-panel/acme", 0o700},
 		{"/var/lib/vps-panel/agent", 0o700},
 		{"/var/lib/vps-panel/acme-singbox", 0o700},
 	} {
 		path := rootedPath(agentSystemdMigrationRoot, entry.path)
+		if entry.path == "/etc/vps-panel/hy2" {
+			if err := checkHY2PathAncestors(path); err != nil {
+				return err
+			}
+			if exists, err := pathExists(path); err != nil {
+				return err
+			} else if exists {
+				continue
+			}
+		}
 		if err := os.MkdirAll(path, entry.mode); err != nil {
 			return fmt.Errorf("create Agent systemd directory %s: %w", entry.path, err)
 		}
@@ -278,6 +296,7 @@ func hasAgentWritablePaths(value string) bool {
 		"/var/lib/vps-panel/agent":        false,
 		"/opt/vps-panel/sing-box":         false,
 		"/etc/vps-panel/sing-box":         false,
+		"/etc/vps-panel/hy2":              false,
 		"/etc/vps-panel/acme/sing-box":    false,
 		"/var/lib/vps-panel/acme-singbox": false,
 	}
@@ -398,7 +417,7 @@ func applyAgentSystemdSandboxMigration() (bool, error) {
 		if err != nil {
 			return false, fmt.Errorf("read Agent systemd drop-in: %w", err)
 		}
-		if exists && string(existing) != agentSystemdSandboxDropIn && string(existing) != agentPreviousSandboxDropIn && string(existing) != agentRealmSandboxDropIn && string(existing) != agentLegacyRealmSandboxDropIn {
+		if exists && string(existing) != agentSystemdSandboxDropIn && string(existing) != agentPreHY2SandboxDropIn && string(existing) != agentPreviousSandboxDropIn && string(existing) != agentRealmSandboxDropIn && string(existing) != agentLegacyRealmSandboxDropIn {
 			return false, errors.New("Agent Realm systemd drop-in conflicts with existing configuration")
 		}
 		if _, err := installServiceFile(agentSystemdDropInPath, []byte(agentSystemdSandboxDropIn), 0o644); err != nil {

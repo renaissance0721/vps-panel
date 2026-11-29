@@ -10,6 +10,41 @@ import (
 	"testing"
 )
 
+func TestIsolatedFirewallOwnersDoNotClaimEachOthersRules(t *testing.T) {
+	a := &proxyFirewall{owner: "hy2_11"}
+	b := &proxyFirewall{owner: "hy2_12"}
+	if a.firewallComment("udp") == b.firewallComment("udp") {
+		t.Fatal("isolated owners share a firewall comment")
+	}
+	input := strings.Join([]string{
+		"-A INPUT -p udp --dport 20011 -m comment --comment " + a.firewallComment("udp") + " -j ACCEPT",
+		"-A INPUT -p udp --dport 20012 -m comment --comment " + b.firewallComment("udp") + " -j ACCEPT",
+	}, "\n")
+	for _, test := range []struct {
+		firewall   *proxyFirewall
+		own, other int
+	}{{a, 20011, 20012}, {b, 20012, 20011}} {
+		rules := test.firewall.parseManagedFirewallRules(input)
+		if _, ok := rules[firewallRule{port: test.own, protocol: "udp"}]; !ok {
+			t.Fatalf("owner %s missed its rule", test.firewall.owner)
+		}
+		if _, ok := rules[firewallRule{port: test.other, protocol: "udp"}]; ok {
+			t.Fatalf("owner %s claimed another rule", test.firewall.owner)
+		}
+	}
+	var commands []string
+	a.runCommand = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		commands = append(commands, strings.Join(args, " "))
+		return nil, nil
+	}
+	if err := a.reconcileIPTables(t.Context(), "iptables", map[firewallRule]struct{}{}, input); err != nil {
+		t.Fatal(err)
+	}
+	if len(commands) != 1 || !strings.Contains(commands[0], a.firewallComment("udp")) || strings.Contains(commands[0], b.firewallComment("udp")) {
+		t.Fatalf("cleanup touched another owner: %v", commands)
+	}
+}
+
 func TestProxyFirewallIPTablesReconcileIsOwnedAndIdempotent(t *testing.T) {
 	managed := map[int]struct{}{80: {}, 443: {}}
 	mutations := make([][]string, 0)

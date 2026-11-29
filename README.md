@@ -12,7 +12,7 @@ Panel 与 Agent 通过认证 WebSocket 保持连接，统一管理 VPS 状态、
 | 轻量探针 | CPU / RAM / Disk、网络速度、周期流量；TCPing / ICMP Ping 与 1h / 6h / 24h 延迟历史 |
 | Telegram | Server 离线、恢复和流量阈值通知 |
 | 邮件服务 | 可选的标准 SMTP 配置、管理员测试邮件与账号邮箱验证，支持 TLS、STARTTLS 和无 TLS |
-| 代理节点 | 直连 / 落地分类；Xray 的 VLESS、Shadowsocks 2022，以及 Sing-box 的 Hysteria2 |
+| 代理节点 | 直连 / 落地分类；Xray 的 VLESS、Shadowsocks 2022，以及 Sing-box / Xray 的 Hysteria2 |
 | 中转 | 受管 Realm；TCP、UDP、TCP+UDP；目标可选代理节点、外部节点或手动地址 |
 | 外部节点 | 导入 VLESS / Shadowsocks / 认证 SOCKS5 分享链接，支持直连 / 落地用途分类。SOCKS5 可用于 Mihomo 和 Shadowrocket 个人订阅 |
 | Client 与流量 | 独立凭据、流量配额、到期控制、分享链接与二维码；Server / Client 流量统计 |
@@ -98,7 +98,9 @@ Panel 页面使用的 HTTPS 与代理节点的 TLS 证书分别管理。
 
 ### Hysteria2
 
-创建代理时选择 Hysteria2，内核自动使用 Sing-box。填写 UDP 监听端口、证书域名和客户端名称；可选设置带宽和 Salamander 混淆。Agent 首次应用时下载校验过的官方稳定版 Sing-box，并独立管理其服务。目标 Agent 必须声明 `proxy.hysteria2.singbox` 能力，旧 Agent 需要升级。
+创建 Hysteria2 节点时默认使用 Sing-box；支持独立实例的 systemd Agent 也可以选择 Xray，并在编辑节点时申请切换内核。填写 UDP 监听端口、证书域名和客户端名称；可选设置带宽和 Salamander 混淆。Xray 选项和内核切换需要 Agent 明确声明对应能力；OpenRC 和旧 Agent 继续使用原有 Sing-box 运行方式。
+
+节点切换期间该节点可能短暂断线。首次将旧共享 Sing-box 服务转换为逐节点实例时，同一旧服务中的其他 Hysteria2 节点也可能短暂断线；完成转换后，各节点独立运行。面板显示切换中时保留原内核，收到 Agent 的成功确认后才更新；失败时显示原内核和失败状态。
 
 可选的 UDP 端口跳跃使用独立的 nftables NAT 表，将选择的端口范围重定向到基础监听端口。跳跃范围须在 1024–65535 内，最多 10000 个端口，且不能包含基础端口；Panel 会检查受管 UDP 端口冲突。Agent 在声明相应 IP 版本能力前探测 nftables 和 inet NAT，应用前只读检查 nftables 及可用的 iptables-legacy NAT 规则；无法判断是否冲突或读取失败时会拒绝应用。旧版本保存的超限范围不会被自动修改，须手动调整后才能由新 Agent 同步。主机防火墙和云安全组仍需手动放行，实际公网连通需验证。
 
@@ -106,9 +108,9 @@ Panel 页面使用的 HTTPS 与代理节点的 TLS 证书分别管理。
 
 请在主机和服务商侧放行或转发相应 UDP 端口；NAT VPS 还需确认公网 UDP 映射。自动签发证书另外需要域名解析到该服务器并开放公网 TCP 80。页面显示的应用成功不等于公网连通，可从外部网络导入客户端链接测试。
 
-应用失败时先查看服务器详情中的 Sing-box 组件结果，再核对证书有效期、域名、UDP 监听端口和 Agent 日志。systemd 环境可在目标服务器执行 `journalctl -u vps-panel-sing-box` 查看服务日志；OpenRC 环境请查看系统服务日志。
+应用失败时先查看服务器详情中的实例和端口跳跃组件结果，再核对证书有效期、域名、UDP 监听端口和 Agent 日志。旧共享服务可用 `journalctl -u vps-panel-sing-box` 查看；逐节点 systemd 服务名为 `vps-panel-hy2-<节点 ID>-<内核>`。OpenRC 环境请查看系统服务日志。
 
-每个客户端使用独立密码，可复制 `hysteria2://` 链接或显示二维码。个人订阅的 URI/Base64 和 Mihomo 输出支持 Hysteria2；Shadowrocket 完整配置输出目前不支持 Hysteria2，会返回错误。Hysteria2 不提供客户端流量统计或额度，不可用于需要客户端流量计费的订阅套餐。
+每个客户端使用独立密码，可复制 `hysteria2://` 链接或显示二维码。个人订阅的 URI/Base64 和 Mihomo 输出支持 Hysteria2；Shadowrocket 完整配置输出目前不支持 Hysteria2，会返回错误。Xray Hysteria2 可记录客户端流量，Sing-box Hysteria2 不提供客户端流量统计；两者均不支持客户端额度，不能用于需要客户端流量计费的订阅套餐。
 
 ### 探针与通知
 

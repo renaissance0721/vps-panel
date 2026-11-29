@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/renaissance0721/vps-panel/panel/internal/operation"
+	proxystore "github.com/renaissance0721/vps-panel/panel/internal/proxy"
 )
 
 func (s *Service) RecordConfigResult(ctx context.Context, agentID, serverID int64, result ConfigResult) error {
@@ -24,7 +25,7 @@ func (s *Service) RecordConfigResult(ctx context.Context, agentID, serverID int6
 			}
 			continue
 		}
-		if (name != "xray" && name != "singbox" && name != "realm" && name != "china_firewall" && name != "hy2_port_hopping") ||
+		if (name != "xray" && name != "singbox" && name != "realm" && name != "china_firewall" && name != "hy2_port_hopping" && name != "hy2_instances") ||
 			(status != "success" && status != "failed" && status != "unsupported" && status != "unknown") {
 			return ErrInvalidConfigResult
 		}
@@ -35,7 +36,7 @@ func (s *Service) RecordConfigResult(ctx context.Context, agentID, serverID int6
 				return ErrInvalidConfigResult
 			}
 		}
-		if result.Status == ConfigSyncSuccess && (result.Components["xray"] != "success" || result.Components["realm"] != "success" || result.Components["singbox"] != "" && result.Components["singbox"] != "success" || result.Components["hy2_port_hopping"] != "" && result.Components["hy2_port_hopping"] != "success" || result.Components["china_firewall"] == "failed" || result.Components["china_firewall"] == "unsupported") {
+		if result.Status == ConfigSyncSuccess && (result.Components["xray"] != "success" || result.Components["realm"] != "success" || result.Components["singbox"] != "" && result.Components["singbox"] != "success" || result.Components["hy2_instances"] != "" && result.Components["hy2_instances"] != "success" || result.Components["hy2_port_hopping"] != "" && result.Components["hy2_port_hopping"] != "success" || result.Components["china_firewall"] == "failed" || result.Components["china_firewall"] == "unsupported") {
 			return ErrInvalidConfigResult
 		}
 	}
@@ -115,6 +116,24 @@ func (s *Service) RecordConfigResult(ctx context.Context, agentID, serverID int6
 				result.Message = "Agent 未确认 Hysteria2 端口跳跃规则已应用"
 			}
 		}
+		var needsIsolatedXray bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM proxies p JOIN servers s ON s.id = p.server_id WHERE p.server_id = ? AND s.decommission_status = '' AND p.enabled = 1 AND p.protocol = 'hysteria2' AND p.kernel = 'xray')`, serverID).Scan(&needsIsolatedXray); err != nil {
+			return err
+		}
+		if needsIsolatedXray {
+			capabilities, err := DecodeCapabilities(capabilitiesJSON)
+			if err != nil {
+				return err
+			}
+			metadata := Metadata{Implementation: implementation, Version: version, APIVersion: apiVersion, Capabilities: capabilities}
+			if !DeclaresCapability(metadata, CapabilityProxyHysteria2Xray) || !DeclaresCapability(metadata, CapabilityHysteria2Isolated) || result.Components["hy2_instances"] != "success" {
+				result.Status = ConfigSyncFailed
+				result.Message = "Agent 未确认 Xray Hysteria2 实例已应用"
+			}
+		}
+	}
+	if err := applyHysteria2MigrationResults(ctx, tx, agentID, serverID, s.now().UTC(), &result); err != nil {
+		return err
 	}
 
 	now := s.now().UTC().Truncate(time.Second).Unix()
@@ -154,6 +173,149 @@ func (s *Service) RecordConfigResult(ctx context.Context, agentID, serverID int6
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit Agent config result: %w", err)
+	}
+	return nil
+}
+
+// Kernel is the confirmed runtime, so a normal config receipt is insufficient
+// to change it. Each pending node needs an explicit, versioned result.
+func applyHysteria2MigrationResults(ctx context.Context, tx *sql.Tx, agentID, serverID int64, now time.Time, result *ConfigResult) error {
+	type migrationRow struct {
+		id, version            int64
+		source, target, status string
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT m.proxy_id, m.requested_version, m.source_kernel, m.target_kernel, m.status
+		FROM hysteria2_kernel_migrations m JOIN proxies p ON p.id = m.proxy_id WHERE p.server_id = ?`, serverID)
+	if err != nil {
+		return fmt.Errorf("read Hysteria2 migration results: %w", err)
+	}
+	migrations := make(map[int64]migrationRow)
+	for rows.Next() {
+		var item migrationRow
+		if err := rows.Scan(&item.id, &item.version, &item.source, &item.target, &item.status); err != nil {
+			rows.Close()
+			return err
+		}
+		migrations[item.id] = item
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	reports := make(map[int64]Hysteria2MigrationResult, len(result.Hysteria2Migrations))
+	for _, report := range result.Hysteria2Migrations {
+		item, ok := migrations[report.ProxyID]
+		if !ok || report.ProxyID <= 0 || report.RequestedVersion != item.version || report.RequestedVersion > result.Version ||
+			(report.Status != "success" && report.Status != "failed" && report.Status != "unknown") || len(report.FinalTraffic) > 10000 ||
+			(len(report.FinalTraffic) != 0 && (report.Status == "unknown" || item.source != "xray")) ||
+			(report.SourceRestarted && (report.Status != "failed" || item.source != "xray")) {
+			return ErrInvalidConfigResult
+		}
+		if _, exists := reports[report.ProxyID]; exists {
+			return ErrInvalidConfigResult
+		}
+		reports[report.ProxyID] = report
+	}
+	needsCapability := len(reports) != 0
+	for _, item := range migrations {
+		if item.status == "pending" {
+			needsCapability = true
+			if report, exists := reports[item.id]; result.Status == ConfigSyncSuccess && (!exists || report.Status != "success" || result.Components["hy2_instances"] != "success") {
+				result.Status = ConfigSyncFailed
+				result.Message = "Agent 未确认 Hysteria2 内核切换结果"
+			}
+		}
+	}
+	if !needsCapability {
+		return nil
+	}
+	var implementation, version, capabilitiesJSON string
+	var apiVersion int
+	if err := tx.QueryRowContext(ctx, `SELECT implementation, version, api_version, capabilities_json FROM agents WHERE id = ? AND server_id = ?`, agentID, serverID).Scan(&implementation, &version, &apiVersion, &capabilitiesJSON); err != nil {
+		return err
+	}
+	capabilities, err := DecodeCapabilities(capabilitiesJSON)
+	if err != nil {
+		return err
+	}
+	metadata := Metadata{Implementation: implementation, Version: version, APIVersion: apiVersion, Capabilities: capabilities}
+	if !DeclaresCapability(metadata, CapabilityHysteria2Isolated) || !DeclaresCapability(metadata, CapabilityProxyHysteria2Xray) || !DeclaresCapability(metadata, CapabilityProxyHysteria2) {
+		result.Status = ConfigSyncFailed
+		result.Message = "Agent 不支持 Hysteria2 内核切换"
+		return nil
+	}
+	for id, report := range reports {
+		item := migrations[id]
+		if item.status != "pending" {
+			// A repeated receipt after the Panel committed the result is safe.
+			if (item.status == "succeeded" && report.Status == "success") || (item.status == "failed" && report.Status == "failed") {
+				continue
+			}
+			return ErrInvalidConfigResult
+		}
+		if item.source == "xray" && len(report.FinalTraffic) != 0 && ((report.Status == "success" && result.Status == ConfigSyncSuccess) || (report.Status == "failed" && result.Status == ConfigSyncFailed)) {
+			traffic := make([]proxystore.ClientTrafficReport, 0, len(report.FinalTraffic))
+			seen := make(map[int64]bool, len(report.FinalTraffic))
+			for _, sample := range report.FinalTraffic {
+				if sample.ClientID <= 0 || sample.UplinkBytes < 0 || sample.DownlinkBytes < 0 || seen[sample.ClientID] {
+					return ErrInvalidConfigResult
+				}
+				seen[sample.ClientID] = true
+				var owner int64
+				err := tx.QueryRowContext(ctx, `SELECT proxy_id FROM clients WHERE id = ?`, sample.ClientID).Scan(&owner)
+				if errors.Is(err, sql.ErrNoRows) {
+					continue
+				}
+				if err != nil || owner != id {
+					return ErrInvalidConfigResult
+				}
+				traffic = append(traffic, proxystore.ClientTrafficReport{ClientID: sample.ClientID, UplinkBytes: sample.UplinkBytes, DownlinkBytes: sample.DownlinkBytes})
+			}
+			changed, err := proxystore.RecordClientTrafficTx(ctx, tx, serverID, traffic, now)
+			if err != nil {
+				return err
+			}
+			if changed {
+				if _, err := proxystore.BumpServerVersionsTx(ctx, tx, []int64{serverID}, now); err != nil {
+					return err
+				}
+				result.Status = ConfigSyncFailed
+				result.Message = "客户端状态已变化，Agent 将重新同步后完成内核切换"
+				return nil
+			}
+		}
+		if report.Status == "success" && result.Status == ConfigSyncSuccess {
+			if item.target == "xray" {
+				if _, err := tx.ExecContext(ctx, `INSERT INTO client_metrics
+					(client_id, xray_uplink_bytes, xray_downlink_bytes, cycle_uplink_bytes, cycle_downlink_bytes, cycle_started_at, updated_at)
+					SELECT id, 0, 0, 0, 0, ?, ? FROM clients WHERE proxy_id = ?
+					ON CONFLICT(client_id) DO UPDATE SET xray_uplink_bytes = 0, xray_downlink_bytes = 0`, now.Unix(), now.Unix(), id); err != nil {
+					return fmt.Errorf("reset Hysteria2 Xray traffic baseline: %w", err)
+				}
+			}
+			updated, err := tx.ExecContext(ctx, `UPDATE proxies SET kernel = ? WHERE id = ? AND server_id = ? AND protocol = 'hysteria2' AND kernel = ?`, item.target, id, serverID, item.source)
+			if err != nil {
+				return err
+			}
+			if count, err := updated.RowsAffected(); err != nil || count != 1 {
+				return ErrInvalidConfigResult
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE hysteria2_kernel_migrations SET status = 'succeeded' WHERE proxy_id = ? AND requested_version = ?`, id, item.version); err != nil {
+				return err
+			}
+		} else if report.Status == "failed" && result.Status == ConfigSyncFailed {
+			if report.SourceRestarted {
+				if _, err := tx.ExecContext(ctx, `UPDATE client_metrics SET xray_uplink_bytes = 0, xray_downlink_bytes = 0 WHERE client_id IN (SELECT id FROM clients WHERE proxy_id = ?)`, id); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE hysteria2_kernel_migrations SET status = 'failed' WHERE proxy_id = ? AND requested_version = ?`, id, item.version); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

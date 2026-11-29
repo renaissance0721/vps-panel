@@ -53,6 +53,9 @@ func (s *server) getAgentConfig(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, agentcontrol.ErrHysteria2PortHoppingUnsupported) {
 			message = "当前 Agent 不支持 Hysteria2 端口跳跃，请升级 Agent"
 		}
+		if errors.Is(err, agentcontrol.ErrHysteria2MigrationUnsupported) {
+			message = "当前 Agent 不支持 Hysteria2 内核切换，请升级 Agent"
+		}
 		if recordErr := s.agents.RecordDesiredStateFailure(r.Context(), agent.ID, agent.ServerID, message); recordErr != nil {
 			log.Printf("record desired state failure for server %d: %v", agent.ServerID, recordErr)
 		}
@@ -60,12 +63,15 @@ func (s *server) getAgentConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response := agentDesiredStateResponse{
-		Version:                 state.Version,
-		ComponentResults:        true,
-		Hysteria2HoppingControl: state.SupportsHopping,
-		Decommission:            state.Decommission,
-		BlockChinaInbound:       state.BlockChinaInbound,
-		ChinaInboundWhitelist:   state.ChinaInboundWhitelist,
+		Version:                    state.Version,
+		ComponentResults:           true,
+		Hysteria2HoppingControl:    state.SupportsHopping,
+		Decommission:               state.Decommission,
+		BlockChinaInbound:          state.BlockChinaInbound,
+		ChinaInboundWhitelist:      state.ChinaInboundWhitelist,
+		Hysteria2Migrations:        state.Hysteria2Migrations,
+		InactiveHysteria2:          state.InactiveHysteria2,
+		Hysteria2InventoryComplete: state.Hysteria2InventoryComplete,
 		Xray: agentDesiredXrayState{
 			Enabled:            len(state.Proxies) > 0,
 			Purge:              state.XrayPurge,
@@ -102,10 +108,11 @@ func (s *server) recordAgentConfigResult(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err := s.agents.RecordConfigResult(r.Context(), agent.ID, agent.ServerID, agentcontrol.ConfigResult{
-		Version:    request.Version,
-		Status:     request.Status,
-		Message:    request.Message,
-		Components: request.Components,
+		Version:             request.Version,
+		Status:              request.Status,
+		Message:             request.Message,
+		Components:          request.Components,
+		Hysteria2Migrations: request.Hysteria2Migrations,
 	}); err != nil {
 		writeServerError(w, err)
 		return

@@ -102,6 +102,7 @@ export type ProxyRecord = {
   name: string
   protocol: ProxyProtocol
   kernel: 'xray' | 'sing-box'
+  kernel_migration?: { target_kernel: 'xray' | 'sing-box'; status: 'pending' | 'succeeded' | 'failed'; requested_version: number }
   listen_family: 'ipv4' | 'ipv6'
   listen_port: number
   entry_host_mode: 'auto' | 'manual'

@@ -72,7 +72,8 @@ var agentCapabilities = []string{
 }
 
 func detectedAgentCapabilities(ctx context.Context) []string {
-	return capabilitiesWithHopping(agentCapabilitiesForFirewallEnvironment(probeChinaFirewall(ctx, newChinaInboundFirewall())), newHY2HoppingManager().probe(ctx))
+	capabilities := capabilitiesWithHopping(agentCapabilitiesForFirewallEnvironment(probeChinaFirewall(ctx, newChinaInboundFirewall())), newHY2HoppingManager().probe(ctx))
+	return capabilitiesWithHY2Runtime(capabilities, probeHY2Runtime(ctx))
 }
 
 func capabilitiesWithHopping(capabilities []string, families [2]bool) []string {
@@ -452,7 +453,8 @@ func connectAgentOnce(ctx context.Context, value config, configSync *configSynch
 	header.Set("X-VPS-Panel-Agent-API", fmt.Sprintf("%d", agentcontrol.CurrentAPIVersion))
 	firewallEnvironment := probeChinaFirewall(ctx, newChinaInboundFirewall())
 	hoppingCapabilities := newHY2HoppingManager().probe(ctx)
-	capabilities := strings.Join(capabilitiesWithHopping(agentCapabilitiesForFirewallEnvironment(firewallEnvironment), hoppingCapabilities), ",")
+	hy2RuntimeSupported := probeHY2Runtime(ctx)
+	capabilities := strings.Join(capabilitiesWithHY2Runtime(capabilitiesWithHopping(agentCapabilitiesForFirewallEnvironment(firewallEnvironment), hoppingCapabilities), hy2RuntimeSupported), ",")
 	header.Set("X-VPS-Panel-Agent-Capabilities", capabilities)
 	connection, response, err := dialAgentWebSocket(
 		ctx,
@@ -544,9 +546,9 @@ func connectAgentOnce(ctx context.Context, value config, configSync *configSynch
 		case <-disconnected:
 			return true, false
 		case <-capabilityTicker.C:
-			if probeChinaFirewall(connectionContext, newChinaInboundFirewall()) != firewallEnvironment || newHY2HoppingManager().probe(connectionContext) != hoppingCapabilities {
+			if probeChinaFirewall(connectionContext, newChinaInboundFirewall()) != firewallEnvironment || newHY2HoppingManager().probe(connectionContext) != hoppingCapabilities || probeHY2Runtime(connectionContext) != hy2RuntimeSupported {
 				configSync.capabilitiesChanged()
-				log.Print("Firewall capability changed; reconnecting to report the current environment")
+				log.Print("Agent capability changed; reconnecting to report the current environment")
 				return true, false
 			}
 		case tasks := <-probeTasks:
@@ -649,7 +651,7 @@ func connectAgentOnce(ctx context.Context, value config, configSync *configSynch
 			}
 		case <-clientTrafficTicker.C:
 			trafficContext, cancel := context.WithTimeout(ctx, 10*time.Second)
-			err := trafficReporter.report(trafficContext)
+			err := reportClientTrafficIfIdle(trafficContext, configSync, trafficReporter)
 			cancel()
 			if err != nil {
 				log.Printf("report client traffic: %v", err)
@@ -690,6 +692,14 @@ func connectAgentOnce(ctx context.Context, value config, configSync *configSynch
 			}
 		}
 	}
+}
+
+func reportClientTrafficIfIdle(ctx context.Context, synchronizer *configSynchronizer, reporter *clientTrafficReporter) error {
+	if !synchronizer.mu.TryLock() {
+		return nil
+	}
+	defer synchronizer.mu.Unlock()
+	return reporter.report(ctx)
 }
 
 func (state *publicIPState) current(ctx context.Context) string {

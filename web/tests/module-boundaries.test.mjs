@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import { createSSRApp, nextTick, reactive, ref } from 'vue'
+import { createRenderer, createSSRApp, nextTick, reactive, ref } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
 let loader
@@ -877,6 +877,62 @@ test('HY2 表单检查 Agent 能力并发送 Sing-box 与 UDP 配置', async t =
   const legacy = useProxyForm({ servers: [{ ...server, agent_capabilities: [] }] }, ref(null), ref(''), action => action(), async () => {}, async () => {})
   legacy.openCreateProxy(); legacy.proxyProtocol.value = 'hysteria2'
   assert.match(legacy.proxyCapabilityWarning.value, /不支持/)
+})
+
+test('HY2 按能力选择内核并单独提交迁移请求', async t => {
+  const calls = []
+  const server = { id: 7, name: 'VPS', system_info: null, agent_implementation: 'vps-panel-agent', agent_api_version: 1,
+    agent_capabilities: ['proxy.hysteria2.singbox', 'proxy.hysteria2.xray', 'proxy.hysteria2.isolated'] }
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body) })
+    return json({ proxy: { id: 4 } })
+  })
+  const error = ref('')
+  const form = useProxyForm({ servers: [server] }, ref(null), error, action => action(), async () => {}, async () => {})
+  form.openCreateProxy()
+  form.proxyProtocol.value = 'hysteria2'
+  assert.equal(form.proxyKernel.value, 'sing-box')
+  form.proxyKernel.value = 'xray'
+  form.proxyName.value = 'HY2'
+  form.proxyServerName.value = 'tls.example.com'
+  await form.saveProxy()
+  assert.equal(calls[0].body.kernel, 'xray')
+  form.openEditProxy({ id: 4, server_id: 7, name: 'HY2', node_role: 'direct', listen_port: 443,
+    listen_family: 'ipv4', entry_host_mode: 'auto', entry_host: '', enabled: true, protocol: 'hysteria2', kernel: 'sing-box',
+    config: { security: 'tls', server_name: 'tls.example.com', tls_mode: 'acme' } })
+  form.proxyKernel.value = 'xray'
+  await form.saveProxy()
+  assert.deepEqual(calls[1].body, { kernel: 'xray' })
+})
+
+test('HY2 切换中自动刷新结果并在卸载时停止轮询', async t => {
+  const callbacks = []
+  const realSetTimeout = globalThis.setTimeout
+  const realClearTimeout = globalThis.clearTimeout
+  t.mock.method(globalThis, 'setTimeout', (callback, delay, ...args) => {
+    if (delay === 5000) { callbacks.push(callback); return 123456 }
+    return realSetTimeout(callback, delay, ...args)
+  })
+  t.mock.method(globalThis, 'clearTimeout', handle => {
+    if (handle !== 123456) realClearTimeout(handle)
+  })
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++
+    return json({ proxies: [{ id: 4, kernel: calls === 1 ? 'sing-box' : 'xray', kernel_migration: { status: calls === 1 ? 'pending' : 'succeeded' } }] })
+  })
+  let model
+  const renderer = createRenderer({ createComment: () => ({}), insert() {}, remove() {}, parentNode: () => null, nextSibling: () => null })
+  const app = renderer.createApp({ setup() { model = useProxies({ servers: [], users: [] }); return () => null } })
+  app.mount({})
+  await new Promise(resolve => setImmediate(resolve))
+  await nextTick()
+  assert.equal(model.proxies.value[0].kernel, 'sing-box')
+  assert.equal(callbacks.length, 1)
+  await callbacks.shift()()
+  assert.equal(model.proxies.value[0].kernel, 'xray')
+  app.unmount()
+  assert.equal(callbacks.length, 0)
 })
 
 test('Proxy 入口选择将绑定域名映射为现有 manual 请求并按服务器刷新', async t => {

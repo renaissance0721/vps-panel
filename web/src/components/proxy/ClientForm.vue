@@ -71,7 +71,7 @@ const {
 		<p>客户端凭据由系统自动生成，不会在普通 API 中显示。</p>
 		<label v-if="selectedProxy?.protocol === 'hysteria2'"><span>客户端密码</span><n-input v-model:value="clientPassword" type="password" show-password-on="click" :placeholder="clientFormMode === 'create' ? '留空自动生成' : '留空保留现有密码'" /></label>
 		<div v-if="selectedProxy?.protocol === 'vless'" class="switch-row"><span>允许 UDP/443 / QUIC</span><n-switch v-model:value="clientUDP443" /></div>
-		<p v-if="selectedProxy?.protocol === 'hysteria2'">Hysteria2 不统计客户端流量，也不支持流量额度。</p>
+		<p v-if="selectedProxy?.protocol === 'hysteria2'">{{ selectedProxy.kernel === 'xray' ? 'Xray Hysteria2 记录客户端流量，暂不支持设置流量额度。' : 'Sing-box Hysteria2 不统计客户端流量，也不支持流量额度。' }}</p>
 		<template v-if="selectedProxy?.protocol !== 'hysteria2'">
         <label><span>流量额度</span><div class="inline-fields"><input v-model="clientTrafficLimit" class="settings-input" type="number" min="0" step="any" placeholder="留空表示不限" /><select v-model="clientTrafficLimitUnit" class="settings-input"><option value="G">G</option><option value="T">T</option></select></div></label>
         <label><span>重置周期</span><select v-model="clientTrafficResetMode" class="settings-input"><option value="never">不重置</option><option value="daily">每日</option><option value="weekly">每周</option><option value="monthly">每月</option></select></label>

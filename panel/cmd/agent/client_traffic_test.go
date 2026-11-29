@@ -102,6 +102,38 @@ func TestXrayStatsCollectorSkipsMissingManagedConfig(t *testing.T) {
 	}
 }
 
+func TestXrayStatsCollectorIncludesIsolatedInstances(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(configPath, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	collector := &xrayStatsCollector{binaryPath: "xray-test", configPath: configPath, apiAddress: "127.0.0.1:10085",
+		isolatedEndpoints: func(context.Context) ([]string, error) { return []string{"127.0.0.1:10086"}, nil },
+		runCommand: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			if args[2] == "--server=127.0.0.1:10085" {
+				return []byte(`{"stat":[{"name":"user>>>vp-client-3>>>traffic>>>uplink","value":"1"},{"name":"user>>>vp-client-3>>>traffic>>>downlink","value":"2"}]}`), nil
+			}
+			return []byte(`{"stat":[{"name":"user>>>vp-client-4>>>traffic>>>uplink","value":"3"},{"name":"user>>>vp-client-4>>>traffic>>>downlink","value":"4"}]}`), nil
+		}}
+	clients, err := collector.collect(t.Context())
+	if err != nil || !reflect.DeepEqual(clients, []agentClientTrafficItem{{ClientID: 3, UplinkBytes: 1, DownlinkBytes: 2}, {ClientID: 4, UplinkBytes: 3, DownlinkBytes: 4}}) {
+		t.Fatalf("isolated statistics = %+v, %v", clients, err)
+	}
+	collector.isolatedEndpoints = func(context.Context) ([]string, error) { return []string{"127.0.0.1:10085"}, nil }
+	if _, err := collector.collect(t.Context()); err == nil {
+		t.Fatal("duplicate statistics endpoint was accepted")
+	}
+}
+
+func TestClientTrafficWaitsForConfigurationTransaction(t *testing.T) {
+	synchronizer := &configSynchronizer{}
+	synchronizer.mu.Lock()
+	defer synchronizer.mu.Unlock()
+	if err := reportClientTrafficIfIdle(t.Context(), synchronizer, nil); err != nil {
+		t.Fatalf("traffic reporting did not defer during configuration: %v", err)
+	}
+}
+
 func TestClientTrafficReporterUsesAgentAuthentication(t *testing.T) {
 	var received agentClientTrafficPayload
 	panel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

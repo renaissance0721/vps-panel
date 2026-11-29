@@ -30,6 +30,10 @@ const props = defineProps<{
     | 'servers'
     | 'proxyProtocol'
     | 'proxyKernel'
+    | 'proxyKernelChange'
+    | 'proxyKernelMigrationPending'
+    | 'proxyHysteria2XraySupported'
+    | 'onProxyProtocolChange'
     | 'proxyPort'
 	| 'proxyListenFamily'
     | 'proxyEntryHostMode'
@@ -75,6 +79,10 @@ const {
   servers,
   proxyProtocol,
   proxyKernel,
+  proxyKernelChange,
+  proxyKernelMigrationPending,
+  proxyHysteria2XraySupported,
+  onProxyProtocolChange,
   proxyPort,
 	proxyListenFamily,
   proxyEntryHostMode,
@@ -123,12 +131,20 @@ const {
         </label>
 		<label v-if="proxyFormMode === 'create'">
 			<span>协议</span>
-			<select v-model="proxyProtocol" class="settings-input">
+			<select v-model="proxyProtocol" class="settings-input" @change="onProxyProtocolChange">
 				<option value="vless" :disabled="!proxyVLESSSupported">VLESS</option><option value="shadowsocks" :disabled="!proxyShadowsocksSupported">Shadowsocks</option><option value="hysteria2" :disabled="!proxyHysteria2Supported">Hysteria2</option>
 			</select>
 		</label>
 		<div v-else class="fixed-fields"><span>协议：{{ proxyProtocol === 'vless' ? 'VLESS' : proxyProtocol === 'hysteria2' ? 'Hysteria2' : 'Shadowsocks' }}</span></div>
-		<div class="fixed-fields"><span>内核：{{ (proxyFormMode === 'edit' ? proxyKernel === 'sing-box' : proxyProtocol === 'hysteria2') ? 'Sing-box' : 'Xray' }}</span></div>
+		<label v-if="proxyProtocol === 'hysteria2'"><span>内核</span>
+		  <select v-model="proxyKernel" class="settings-input" :disabled="proxyKernelMigrationPending">
+		    <option value="sing-box" :disabled="!proxyHysteria2Supported">Sing-box</option>
+		    <option value="xray" :disabled="!proxyHysteria2XraySupported">Xray</option>
+		  </select>
+		</label>
+		<div v-else class="fixed-fields"><span>内核：Xray</span></div>
+		<n-alert v-if="proxyKernelChange" type="warning">切换期间此节点可能短暂断线；首次转换旧共享服务时，其他旧 Hysteria2 节点也可能短暂断线。请单独提交内核切换。</n-alert>
+		<n-alert v-if="proxyKernelMigrationPending" type="info">内核切换正在等待 Agent 确认。</n-alert>
 		<label>
 		  <span>监听 IP 类型</span>
 		  <select v-model="proxyListenFamily" class="settings-input" @change="onProxyFamilyChange">

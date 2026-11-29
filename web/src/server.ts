@@ -88,6 +88,8 @@ export const agentCapabilities = {
   proxyVLESSTLSManual: 'proxy.vless.tls.manual',
   proxyShadowsocks: 'proxy.shadowsocks',
   proxyHysteria2: 'proxy.hysteria2.singbox',
+  proxyHysteria2Xray: 'proxy.hysteria2.xray',
+  proxyHysteria2Isolated: 'proxy.hysteria2.isolated',
   proxyHysteria2PortHopping: 'proxy.hysteria2.port_hopping',
   proxyHysteria2HoppingIPv4: 'proxy.hysteria2.port_hopping.ipv4',
   proxyHysteria2HoppingIPv6: 'proxy.hysteria2.port_hopping.ipv6',

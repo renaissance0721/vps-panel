@@ -851,7 +851,7 @@ func TestHysteria2KernelMigrationSchemaPreservesV52Data(t *testing.T) {
 		`INSERT INTO servers (id, name, created_by_role, status, created_at, updated_at) VALUES (1, 'existing', 'admin', 'offline', 1, 1)`,
 		`INSERT INTO proxies (id, server_id, name, protocol, kernel, listen_port, config_json, created_at, updated_at) VALUES (1, 1, 'existing', 'hysteria2', 'sing-box', 443, '{}', 1, 1)`,
 		`DROP TABLE hysteria2_kernel_migrations`,
-		`DELETE FROM schema_migrations WHERE version = 53`,
+		`DELETE FROM schema_migrations WHERE version >= 53`,
 	} {
 		if _, err := db.Exec(statement); err != nil {
 			db.Close()

@@ -104,6 +104,7 @@ func (s *server) getPublicSubscriptionPath(w http.ResponseWriter, r *http.Reques
 
 func (s *server) servePublicSubscription(w http.ResponseWriter, r *http.Request, format subscriptionFormat) {
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	value, mutations, err := s.subscriptions.GenerateSubscriptionData(r.Context(), r.PathValue("token"))
 	if err != nil {
 		writePublicSubscriptionError(w, err)
@@ -130,6 +131,7 @@ func (s *server) servePublicSubscription(w http.ResponseWriter, r *http.Request,
 
 func (s *server) servePublicPersonalSubscription(w http.ResponseWriter, r *http.Request, format subscriptionFormat) {
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	var value subscriptionstore.PersonalSubscriptionData
 	var err error
 	if format == subscriptionFormatMihomoProvider {

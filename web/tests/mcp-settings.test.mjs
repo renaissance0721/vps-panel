@@ -55,6 +55,10 @@ test('MCP 设置仅管理员可见，地址和说明随当前域名生成', asyn
   bindings.selectedClient.value = 'cursor'
   assert.equal(JSON.parse(bindings.connection.value).mcpServers['vps-panel'].headers.Authorization, 'Bearer ${env:VPS_PANEL_MCP_TOKEN}')
   assert.match(bindings.agentPrompt.value, /合并到 Cursor/)
+  bindings.selectedClient.value = 'antigravity'
+  assert.equal(JSON.parse(bindings.connection.value).mcpServers['vps-panel'].headers.Authorization, 'Bearer ${env:VPS_PANEL_MCP_TOKEN}')
+  assert.match(bindings.agentPrompt.value, /合并到 Antigravity/)
+  assert.match(bindings.agentPrompt.value, /mcp_config\.json/)
 })
 test('令牌只显示一次并可撤销；失败显示错误', async () => {
   const original = globalThis.fetch; const requests = []
@@ -94,6 +98,7 @@ test('令牌只显示一次并可撤销；失败显示错误', async () => {
     const refreshed = await mount(); assert.equal(refreshed.bindings.secret.value, '')
     assert.doesNotMatch(refreshed.bindings.agentPrompt.value, /one-time-secret/)
     await bindings.revoke(7); assert.ok(requests.some(item => item.url.endsWith('/tokens/7') && item.options.method === 'DELETE'))
+    await bindings.removeToken(7); assert.ok(requests.some(item => item.url.endsWith('/tokens/7/permanent') && item.options.method === 'DELETE'))
     await bindings.change(true); assert.equal(bindings.enabled.value, true)
     await bindings.change(false); assert.equal(bindings.enabled.value, false)
     await bindings.changeWrite(true); assert.equal(bindings.writeEnabled.value, true)

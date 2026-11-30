@@ -14,7 +14,7 @@ import (
 	"github.com/renaissance0721/vps-panel/panel/internal/backup"
 )
 
-func (s *server) exportBackup(w http.ResponseWriter, r *http.Request, _ auth.User) {
+func (s *server) exportBackup(w http.ResponseWriter, r *http.Request, user auth.User) {
 	if s.backup.DataDir == "" || s.backup.Domain == "" {
 		writeError(w, http.StatusServiceUnavailable, "请先配置 PANEL_DOMAIN 和 PANEL_DATA_DIR")
 		return
@@ -41,10 +41,11 @@ func (s *server) exportBackup(w http.ResponseWriter, r *http.Request, _ auth.Use
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="vps-panel-backup-%s.zip"`, time.Now().Format("20060102-150405")))
 	w.Header().Set("Content-Length", fmt.Sprint(info.Size()))
 	w.Header().Set("Cache-Control", "no-store")
+	s.recordAudit(r, user, "backup.export", "backup", 0, "导出整站备份")
 	_, _ = io.Copy(w, file)
 }
 
-func (s *server) importBackup(w http.ResponseWriter, r *http.Request, _ auth.User) {
+func (s *server) importBackup(w http.ResponseWriter, r *http.Request, user auth.User) {
 	if s.backup.DataDir == "" || s.backup.Domain == "" || s.backup.RestoreRequested == nil {
 		writeError(w, http.StatusServiceUnavailable, "请先配置 PANEL_DOMAIN 和 PANEL_DATA_DIR")
 		return
@@ -134,6 +135,7 @@ func (s *server) importBackup(w http.ResponseWriter, r *http.Request, _ auth.Use
 		}
 		return
 	}
+	s.recordAudit(r, user, "backup.import", "backup", 0, "导入整站备份并触发恢复")
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "restore_pending"})
 	if flusher, ok := w.(http.Flusher); ok {
 		flusher.Flush()

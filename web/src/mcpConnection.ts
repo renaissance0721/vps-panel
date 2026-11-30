@@ -1,4 +1,4 @@
-export type MCPClient = 'codex' | 'claude' | 'cursor'
+export type MCPClient = 'codex' | 'claude' | 'cursor' | 'antigravity'
 export type MCPPlatform = 'windows' | 'unix'
 
 // Single-quoted literals do not interpolate shell metacharacters.
@@ -105,7 +105,7 @@ function unixCommand(client: 'codex' | 'claude', endpoint: string, token?: strin
 }
 
 export function generateMCPConnection(client: MCPClient, platform: MCPPlatform, endpoint: string, token?: string): string {
-  if (client === 'cursor') {
+  if (client === 'cursor' || client === 'antigravity') {
     return JSON.stringify({ mcpServers: { 'vps-panel': { url: endpoint, headers: { Authorization: `Bearer ${token === undefined ? '${env:VPS_PANEL_MCP_TOKEN}' : token}` } } } }, null, 2)
   }
   return platform === 'windows' ? windowsCommand(client, endpoint, token) : unixCommand(client, endpoint, token)
@@ -187,10 +187,12 @@ export function generateMCPAgentPrompt(client: MCPClient, platform: MCPPlatform,
   // Pick a fence longer than any backticks in the generated configuration.
   const longestRun = Math.max(0, ...((config + repair).match(/`+/g) ?? []).map(run => run.length))
   const fence = '`'.repeat(Math.max(3, longestRun + 1))
-  const clientName = client === 'codex' ? 'Codex Desktop / CLI' : client === 'claude' ? 'Claude Code' : 'Cursor'
+  const clientName = client === 'codex' ? 'Codex Desktop / CLI' : client === 'claude' ? 'Claude Code' : client === 'antigravity' ? 'Antigravity' : 'Cursor'
   const location = client === 'cursor'
     ? `将下面的 JSON 中 vps-panel 条目合并到 Cursor 的 ~/.cursor/mcp.json 或项目的 .cursor/mcp.json 的 mcpServers 中。保留其他已有 MCP 配置，不能用此 JSON 替换整个配置文件。${token === undefined ? '请确保 Cursor 进程能够读取 VPS_PANEL_MCP_TOKEN 环境变量。' : '该 JSON 会将令牌保存到配置文件，请提醒我保护该文件。'}`
-    : `在当前 ${platform === 'windows' ? 'Windows PowerShell' : 'macOS / Linux Bash'} 环境中按以下情况操作，也可以使用 ${clientName} 支持的等效配置方式。`
+    : client === 'antigravity'
+      ? `将下面的 JSON 中 vps-panel 条目合并到 Antigravity 的 ~/.gemini/config/mcp_config.json（或当前 Antigravity MCP 配置文件）的 mcpServers 中。保留其他已有 MCP 配置，不能用此 JSON 替换整个配置文件。${token === undefined ? '请确保 Antigravity 进程能够读取 VPS_PANEL_MCP_TOKEN 环境变量。' : '该 JSON 会将令牌保存到配置文件，请提醒我保护该文件。'}`
+      : `在当前 ${platform === 'windows' ? 'Windows PowerShell' : 'macOS / Linux Bash'} 环境中按以下情况操作，也可以使用 ${clientName} 支持的等效配置方式。`
   const tokenInstructions = token === undefined
     ? '此配置不包含令牌明文。请引导我在受信任的终端中输入令牌；如果无法交互输入，请说明如何安全设置所需环境变量。不要擅自查找或读取其他应用的敏感凭据。'
     : '我已授权你使用提供的令牌完成此 MCP 安装，必要时可在工具参数中使用。不要在普通回复或公开日志中打印令牌，不要提交到 Git、写入项目源码或发送给其他服务。令牌可能出现在本次 AI 对话及工具执行记录中，请如实告知。'
@@ -198,8 +200,10 @@ export function generateMCPAgentPrompt(client: MCPClient, platform: MCPPlatform,
     ? 'Claude Code 会将 Bearer 请求头保存到用户配置文件，请提醒我保护该文件。可使用 claude mcp get vps-panel 和 /mcp 检查配置与连接。'
     : client === 'cursor'
       ? '检查 Cursor 的 MCP 设置与工具发现；如果无法编辑配置，请给我保留其他配置的手动合并步骤。'
-      : '使用 Codex 支持的方式检查注册配置；如果需要，提醒我完全退出并重启 Codex Desktop。'
-  const language = client === 'cursor' ? 'json' : platform === 'windows' ? 'powershell' : 'bash'
+      : client === 'antigravity'
+        ? '在 Antigravity 的 MCP Servers 面板中检查连接状态与工具发现；如果无法直接编辑配置，请给我保留其他配置的手动合并步骤。'
+        : '使用 Codex 支持的方式检查注册配置；如果需要，提醒我完全退出并重启 Codex Desktop。'
+  const language = client === 'cursor' || client === 'antigravity' ? 'json' : platform === 'windows' ? 'powershell' : 'bash'
 
   return [
     `请在当前环境及可用工具权限允许的范围内，帮我为 ${clientName} 配置 VPS Panel MCP，并验证连接。`,

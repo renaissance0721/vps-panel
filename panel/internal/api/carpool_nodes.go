@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/renaissance0721/vps-panel/panel/internal/auth"
 	proxystore "github.com/renaissance0721/vps-panel/panel/internal/proxy"
 	relaystore "github.com/renaissance0721/vps-panel/panel/internal/relay"
 )
@@ -52,7 +53,7 @@ func (s *server) carpoolAssignment(ctx context.Context, userID, id int64) (carpo
 func relayCarpoolAvailable(r relaystore.Relay, clientProxyID int64, protocol string) bool {
 	return relaystore.CarpoolAvailable(r, clientProxyID, protocol)
 }
-func (s *server) carpoolSources(ctx context.Context) ([]carpoolSource, error) {
+func (s *server) carpoolSources(ctx context.Context, actor auth.User) ([]carpoolSource, error) {
 	proxies, err := s.proxies.ListDistributable(ctx)
 	if err != nil {
 		return nil, err
@@ -60,6 +61,13 @@ func (s *server) carpoolSources(ctx context.Context) ([]carpoolSource, error) {
 	byID := make(map[int64]proxystore.Proxy, len(proxies))
 	out := []carpoolSource{}
 	for _, p := range proxies {
+		allowed, err := s.canAccessServer(ctx, actor, p.ServerID)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			continue
+		}
 		byID[p.ID] = p
 		out = append(out, carpoolSource{SourceType: "proxy", SourceID: p.ID, DisplayName: p.ServerName + " · " + p.Name, ServerName: p.ServerName, ProxyName: p.Name, Protocol: p.Protocol})
 	}
@@ -73,6 +81,17 @@ func (s *server) carpoolSources(ctx context.Context) ([]carpoolSource, error) {
 		}
 		p, ok := byID[*r.TargetProxyID]
 		if !ok || !relayCarpoolAvailable(r, p.ID, p.Protocol) {
+			continue
+		}
+		allowed, err := s.canAccessServer(ctx, actor, r.ServerID)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			continue
+		}
+		sourceServer, err := s.servers.Get(ctx, r.ServerID)
+		if err != nil || sourceServer.CreatedByRole != "admin" {
 			continue
 		}
 		out = append(out, carpoolSource{SourceType: "relay", SourceID: r.ID, DisplayName: r.Name, ServerName: r.ServerName, ProxyName: p.ServerName + " · " + p.Name, Protocol: p.Protocol})

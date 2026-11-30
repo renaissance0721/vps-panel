@@ -170,6 +170,51 @@ func (s *server) revokeMCPToken(w http.ResponseWriter, r *http.Request, user aut
 	writeNoContent(w)
 }
 
+func (s *server) deleteMCPToken(w http.ResponseWriter, r *http.Request, user auth.User) {
+	id, ok := readPositiveID(w, r.PathValue("id"), "令牌 ID 无效")
+	if !ok {
+		return
+	}
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	defer tx.Rollback()
+	var revokedAt sql.NullInt64
+	err = tx.QueryRowContext(r.Context(), `SELECT revoked_at FROM mcp_tokens WHERE id = ?`, id).Scan(&revokedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "令牌不存在")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if !revokedAt.Valid {
+		writeError(w, http.StatusConflict, "请先撤销令牌后再删除")
+		return
+	}
+	for _, statement := range []string{
+		`DELETE FROM mcp_change_events WHERE plan_id IN (SELECT id FROM mcp_change_plans WHERE token_id = ?)`,
+		`DELETE FROM mcp_change_plans WHERE token_id = ?`,
+		`DELETE FROM mcp_token_capabilities WHERE token_id = ?`,
+		`DELETE FROM mcp_audit_logs WHERE token_id = ?`,
+		`DELETE FROM mcp_tokens WHERE id = ?`,
+	} {
+		if _, err := tx.ExecContext(r.Context(), statement, id); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	s.recordAudit(r, user, "mcp.token.delete", "mcp_token", id, "删除已撤销的 MCP 令牌")
+	writeNoContent(w)
+}
+
 type mcpIdentity struct {
 	user    auth.User
 	tokenID int64

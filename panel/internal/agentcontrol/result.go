@@ -256,7 +256,7 @@ func applyHysteria2MigrationResults(ctx context.Context, tx *sql.Tx, agentID, se
 			}
 			return ErrInvalidConfigResult
 		}
-		if item.source == "xray" && len(report.FinalTraffic) != 0 && ((report.Status == "success" && result.Status == ConfigSyncSuccess) || (report.Status == "failed" && result.Status == ConfigSyncFailed)) {
+		if item.source == "xray" && len(report.FinalTraffic) != 0 && (report.Status == "success" || report.Status == "failed") {
 			traffic := make([]proxystore.ClientTrafficReport, 0, len(report.FinalTraffic))
 			seen := make(map[int64]bool, len(report.FinalTraffic))
 			for _, sample := range report.FinalTraffic {
@@ -287,7 +287,7 @@ func applyHysteria2MigrationResults(ctx context.Context, tx *sql.Tx, agentID, se
 				return nil
 			}
 		}
-		if report.Status == "success" && result.Status == ConfigSyncSuccess {
+		if report.Status == "success" {
 			if item.target == "xray" {
 				if _, err := tx.ExecContext(ctx, `INSERT INTO client_metrics
 					(client_id, xray_uplink_bytes, xray_downlink_bytes, cycle_uplink_bytes, cycle_downlink_bytes, cycle_started_at, updated_at)
@@ -306,7 +306,7 @@ func applyHysteria2MigrationResults(ctx context.Context, tx *sql.Tx, agentID, se
 			if _, err := tx.ExecContext(ctx, `UPDATE hysteria2_kernel_migrations SET status = 'succeeded' WHERE proxy_id = ? AND requested_version = ?`, id, item.version); err != nil {
 				return err
 			}
-		} else if report.Status == "failed" && result.Status == ConfigSyncFailed {
+		} else if report.Status == "failed" {
 			if report.SourceRestarted {
 				if _, err := tx.ExecContext(ctx, `UPDATE client_metrics SET xray_uplink_bytes = 0, xray_downlink_bytes = 0 WHERE client_id IN (SELECT id FROM clients WHERE proxy_id = ?)`, id); err != nil {
 					return err

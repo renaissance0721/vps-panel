@@ -106,19 +106,27 @@ func (f *proxyFirewall) purge(ctx context.Context) error {
 			cleanupErrors = append(cleanupErrors, err)
 		}
 	}
-	if command, err := f.lookPath("nft"); err == nil {
-		table := "vps_panel_" + f.owner
-		tables, listErr := f.runCommand(ctx, command, "list", "tables")
-		if listErr != nil {
-			cleanupErrors = append(cleanupErrors, firewallError("list nftables tables", listErr))
-		} else if nftTablesContain(string(tables), "inet", table) {
-			chain, chainErr := f.runCommand(ctx, command, "list", "chain", "inet", table, "input")
-			if chainErr != nil {
-				cleanupErrors = append(cleanupErrors, firewallError("inspect managed nftables table "+table, chainErr))
-			} else if !f.hasNFTOwnership(string(chain)) {
-				cleanupErrors = append(cleanupErrors, firewallError("refuse unmanaged nftables table "+table, nil))
-			} else if _, deleteErr := f.runCommand(ctx, command, "delete", "table", "inet", table); deleteErr != nil {
-				cleanupErrors = append(cleanupErrors, firewallError("delete managed nftables table "+table, deleteErr))
+	nftAllowed := true
+	if f.hasNetAdmin != nil {
+		if capable, err := f.hasNetAdmin(); err == nil && !capable {
+			nftAllowed = false
+		}
+	}
+	if nftAllowed {
+		if command, err := f.lookPath("nft"); err == nil {
+			table := "vps_panel_" + f.owner
+			tables, listErr := f.runCommand(ctx, command, "list", "tables")
+			if listErr != nil {
+				cleanupErrors = append(cleanupErrors, firewallError("list nftables tables", listErr))
+			} else if nftTablesContain(string(tables), "inet", table) {
+				chain, chainErr := f.runCommand(ctx, command, "list", "chain", "inet", table, "input")
+				if chainErr != nil {
+					cleanupErrors = append(cleanupErrors, firewallError("inspect managed nftables table "+table, chainErr))
+				} else if !f.hasNFTOwnership(string(chain)) {
+					cleanupErrors = append(cleanupErrors, firewallError("refuse unmanaged nftables table "+table, nil))
+				} else if _, deleteErr := f.runCommand(ctx, command, "delete", "table", "inet", table); deleteErr != nil {
+					cleanupErrors = append(cleanupErrors, firewallError("delete managed nftables table "+table, deleteErr))
+				}
 			}
 		}
 	}

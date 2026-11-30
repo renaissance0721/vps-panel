@@ -21,10 +21,12 @@ import (
 )
 
 const (
-	agentServiceName = "vps-panel-agent"
+	agentServiceName           = "vps-panel-agent"
+	agentServiceCommandTimeout = 30 * time.Second
 )
 
 var (
+	agentUpgradeStabilityDelay = 3 * time.Second
 	agentManagedDir   = "/opt/vps-panel/agent"
 	agentManagedPath  = agentManagedDir + "/vps-panel-agent"
 	releasesBaseURL   = "https://github.com/renaissance0721/vps-panel/releases/download"
@@ -326,10 +328,18 @@ func restartAgentService() error {
 		return err
 	}
 	manager := newServiceManager(environment.InitSystem, agentServiceDefinition(), "", runAgentServiceCommand)
-	if err := manager.Restart(context.Background()); err != nil {
+	restartCtx, cancelRestart := context.WithTimeout(context.Background(), agentServiceCommandTimeout)
+	err = manager.Restart(restartCtx)
+	cancelRestart()
+	if err != nil {
 		return fmt.Errorf("restart Agent service: %w", err)
 	}
-	active, err := manager.IsActive(context.Background())
+	if agentUpgradeStabilityDelay > 0 {
+		time.Sleep(agentUpgradeStabilityDelay)
+	}
+	verifyCtx, cancelVerify := context.WithTimeout(context.Background(), agentServiceCommandTimeout)
+	active, err := manager.IsActive(verifyCtx)
+	cancelVerify()
 	if err != nil {
 		return fmt.Errorf("verify Agent service: %w", err)
 	}

@@ -7,17 +7,40 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"sync"
 
 	"github.com/renaissance0721/vps-panel/panel/internal/agentcontrol"
 	"github.com/renaissance0721/vps-panel/panel/internal/auth"
 	"github.com/renaissance0721/vps-panel/panel/internal/monitor"
 )
 
+func (s *server) filterAccessibleProbeServerIDs(ctx context.Context, user auth.User, serverIDs []int64) ([]int64, error) {
+	filtered := make([]int64, 0, len(serverIDs))
+	for _, serverID := range serverIDs {
+		allowed, err := s.canAccessServer(ctx, user, serverID)
+		if err != nil {
+			return nil, err
+		}
+		if allowed {
+			filtered = append(filtered, serverID)
+		}
+	}
+	return filtered, nil
+}
+
 func (s *server) listProbes(w http.ResponseWriter, r *http.Request, user auth.User) {
 	values, err := s.monitor.List(r.Context())
 	if err != nil {
 		writeMonitorError(w, err)
 		return
+	}
+	for index := range values {
+		filtered, err := s.filterAccessibleProbeServerIDs(r.Context(), user, values[index].ServerIDs)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		values[index].ServerIDs = filtered
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tasks": values})
 }
@@ -95,7 +118,32 @@ func (s *server) saveProbe(w http.ResponseWriter, r *http.Request, user auth.Use
 		value.DefaultOn = *request.DefaultOn
 	}
 	if request.ServerIDs != nil {
-		value.ServerIDs = *request.ServerIDs
+		merged := make([]int64, 0, len(*request.ServerIDs))
+		for _, serverID := range *request.ServerIDs {
+			allowed, err := s.canAccessServer(r.Context(), user, serverID)
+			if err != nil {
+				writeInternalError(w, err)
+				return
+			}
+			if !allowed {
+				writeError(w, http.StatusNotFound, "服务器不存在")
+				return
+			}
+			merged = append(merged, serverID)
+		}
+		if id != 0 {
+			for _, existingID := range value.ServerIDs {
+				allowed, err := s.canAccessServer(r.Context(), user, existingID)
+				if err != nil {
+					writeInternalError(w, err)
+					return
+				}
+				if !allowed {
+					merged = append(merged, existingID)
+				}
+			}
+		}
+		value.ServerIDs = merged
 	}
 	value, err = s.monitor.Save(r.Context(), id, value)
 	if err != nil {
@@ -103,6 +151,12 @@ func (s *server) saveProbe(w http.ResponseWriter, r *http.Request, user auth.Use
 		return
 	}
 	s.notifyProbeTasks()
+	filtered, err := s.filterAccessibleProbeServerIDs(r.Context(), user, value.ServerIDs)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	value.ServerIDs = filtered
 	code := http.StatusOK
 	if id == 0 {
 		code = http.StatusCreated
@@ -126,11 +180,21 @@ func (s *server) deleteProbe(w http.ResponseWriter, r *http.Request, user auth.U
 }
 
 func (s *server) notifyProbeTasks() {
-	for _, serverID := range s.agents.ProbeConnectionIDs() {
-		if err := s.agents.NotifyProbeTasks(serverID, s.monitor); err != nil {
-			log.Printf("notify probe tasks for server %d: %v", serverID, err)
-		}
+	serverIDs := s.agents.ProbeConnectionIDs()
+	if len(serverIDs) == 0 {
+		return
 	}
+	var wg sync.WaitGroup
+	for _, serverID := range serverIDs {
+		wg.Add(1)
+		go func(id int64) {
+			defer wg.Done()
+			if err := s.agents.NotifyProbeTasks(id, s.monitor); err != nil {
+				log.Printf("notify probe tasks for server %d: %v", id, err)
+			}
+		}(serverID)
+	}
+	wg.Wait()
 }
 
 func (s *server) getServerProbeAssignments(w http.ResponseWriter, r *http.Request, user auth.User) {

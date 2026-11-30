@@ -119,6 +119,7 @@ func newHandlerWithMailSender(db *sql.DB, webRoot, panelVersion string, backupCo
 	mux.HandleFunc("GET /api/mcp/tokens", s.requireAdmin(s.mcpTokens))
 	mux.HandleFunc("POST /api/mcp/tokens", s.requireAdmin(s.mcpTokens))
 	mux.HandleFunc("DELETE /api/mcp/tokens/{id}", s.requireAdmin(s.revokeMCPToken))
+	mux.HandleFunc("DELETE /api/mcp/tokens/{id}/permanent", s.requireAdmin(s.deleteMCPToken))
 	mux.HandleFunc("GET /api/mcp/audit-logs", s.requireAdmin(s.mcpAuditLogs))
 	mux.HandleFunc("GET /api/mcp/change-events", s.requireAdmin(s.mcpChangeEvents))
 	mux.HandleFunc("GET /api/notifications/settings", s.requireAdmin(s.getNotificationSettings))

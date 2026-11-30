@@ -38,7 +38,11 @@ const clients: { label: string; value: MCPClient; method: string; icon: string }
   { label: 'Codex', value: 'codex', method: 'Desktop / CLI', icon: '✳' },
   { label: 'Claude Code', value: 'claude', method: '终端命令', icon: '✺' },
   { label: 'Cursor', value: 'cursor', method: '配置文件', icon: '◈' },
+  { label: 'Antigravity', value: 'antigravity', method: '配置文件', icon: '✦' },
 ]
+function isJsonClient(client: MCPClient | null) {
+  return client === 'cursor' || client === 'antigravity'
+}
 const platformOptions = [
   { label: 'Windows PowerShell', value: 'windows' },
   { label: 'macOS / Linux（Bash）', value: 'unix' },
@@ -86,6 +90,7 @@ async function create() {
   } catch (reason) { fail(reason) } finally { busy.value = false }
 }
 async function revoke(id: number) { busy.value = true; error.value = ''; try { await api(`/api/mcp/tokens/${id}`, { method: 'DELETE', signal: controller.signal }); await load() } catch (reason) { fail(reason) } finally { busy.value = false } }
+async function removeToken(id: number) { busy.value = true; error.value = ''; try { await api(`/api/mcp/tokens/${id}/permanent`, { method: 'DELETE', signal: controller.signal }); await load() } catch (reason) { fail(reason) } finally { busy.value = false } }
 async function copy(value: string) {
   error.value = ''; copyStatus.value = ''
   try { await navigator.clipboard.writeText(value); copyStatus.value = '已复制到剪贴板。' }
@@ -126,14 +131,15 @@ onUnmounted(() => { secret.value = ''; controller.abort() })
         </button>
       </div>
       <div v-if="selectedClient" class="mcp-setup">
-        <div class="mcp-setup-heading"><strong>配置 {{ clients.find(client => client.value === selectedClient)?.label }}</strong><label v-if="selectedClient !== 'cursor'" class="mcp-platform"><span>操作系统 / 终端</span><n-select v-model:value="selectedPlatform" :options="platformOptions" /></label></div>
+        <div class="mcp-setup-heading"><strong>配置 {{ clients.find(client => client.value === selectedClient)?.label }}</strong><label v-if="!isJsonClient(selectedClient)" class="mcp-platform"><span>操作系统 / 终端</span><n-select v-model:value="selectedPlatform" :options="platformOptions" /></label></div>
         <p>先创建访问令牌，再复制安装提示词交给 AI 助手，或复制原始配置自行安装。</p>
         <n-button type="primary" size="small" class="mcp-create-for-client" :disabled="!loaded || busy" @click="startCreate(selectedClient)">为 {{ clients.find(client => client.value === selectedClient)?.label }} 创建令牌</n-button>
         <template v-if="selectedClient === 'codex'"><p>已有配置时先检查地址和认证方式；完成后可能需要完全退出并重启 Codex Desktop。</p><p v-if="selectedPlatform === 'windows'">命令隐藏令牌输入，并将其保存到当前 Windows 用户环境变量及 PowerShell 进程；同一用户的其他程序可能读取该变量。</p><p v-else>命令隐藏令牌输入并仅为当前终端设置环境变量；桌面应用或后续终端也需要获得该变量。</p></template>
         <template v-else-if="selectedClient === 'claude'"><p>安装后可运行 <code>claude mcp get vps-panel</code> 或在 Claude Code 中使用 <code>/mcp</code> 检查连接；同名配置请先检查作用域。</p><n-alert type="warning">Claude Code 会将 Bearer 令牌作为请求头保存到用户配置文件，请保护该文件。</n-alert></template>
+        <template v-else-if="selectedClient === 'antigravity'"><p>将 JSON 的 <code>vps-panel</code> 条目合并到 <code>~/.gemini/config/mcp_config.json</code>（或在 Antigravity 的 <strong>MCP Servers</strong> 面板中编辑），保留其他配置。若使用环境变量形式，请先设置 <code>VPS_PANEL_MCP_TOKEN</code> 后刷新或重启。</p></template>
         <template v-else><p>将 JSON 的 <code>vps-panel</code> 条目合并到 <code>~/.cursor/mcp.json</code> 或项目的 <code>.cursor/mcp.json</code>，保留其他配置。先在 Cursor 的启动环境中设置 <code>VPS_PANEL_MCP_TOKEN</code>，然后完全退出并重启。</p></template>
-        <div class="mcp-code"><div class="mcp-code-label">{{ selectedClient === 'cursor' ? 'JSON 配置预览' : '命令预览' }}</div><pre aria-label="原始配置预览">{{ connection }}</pre></div>
-        <div class="mcp-actions"><n-button type="primary" size="small" @click="copy(agentPrompt)">复制给 AI 的安装提示词</n-button><n-button size="small" @click="copy(connection)">{{ selectedClient === 'cursor' ? '复制原始 MCP JSON' : '复制原始配置命令' }}</n-button></div>
+        <div class="mcp-code"><div class="mcp-code-label">{{ isJsonClient(selectedClient) ? 'JSON 配置预览' : '命令预览' }}</div><pre aria-label="原始配置预览">{{ connection }}</pre></div>
+        <div class="mcp-actions"><n-button type="primary" size="small" @click="copy(agentPrompt)">复制给 AI 的安装提示词</n-button><n-button size="small" @click="copy(connection)">{{ isJsonClient(selectedClient) ? '复制原始 MCP JSON' : '复制原始配置命令' }}</n-button></div>
       </div>
     </section>
 
@@ -146,7 +152,10 @@ onUnmounted(() => { secret.value = ''; controller.abort() })
           <div class="mcp-token-name"><strong>{{ item.name }}</strong><span class="mcp-badge" :class="{ write: item.scope === 'read_write' }">{{ item.scope === 'read_write' ? '读写' : '只读' }}</span><span class="mcp-badge">{{ item.revoked_at ? '已撤销' : item.expires_at * 1000 <= Date.now() ? '已过期' : '有效' }}</span></div>
           <code class="mcp-token-prefix">{{ item.prefix }}…</code>
           <div class="mcp-token-meta"><span>创建 {{ date(item.created_at) }}</span><span>最近使用 {{ date(item.last_used_at) }}</span><span>到期 {{ date(item.expires_at) }}</span></div>
-          <div class="mcp-token-action"><n-popconfirm v-if="!item.revoked_at" @positive-click="revoke(item.id)"><template #trigger><n-button size="small" :disabled="busy">撤销</n-button></template>撤销后该令牌立即失效，确定撤销？</n-popconfirm></div>
+          <div class="mcp-token-action">
+            <n-popconfirm v-if="!item.revoked_at" @positive-click="revoke(item.id)"><template #trigger><n-button size="small" :disabled="busy">撤销</n-button></template>撤销后该令牌立即失效，确定撤销？</n-popconfirm>
+            <n-popconfirm v-else @positive-click="removeToken(item.id)"><template #trigger><n-button size="small" type="error" secondary :disabled="busy">删除</n-button></template>删除后该令牌及其关联的调用日志将被永久清除，确定删除？</n-popconfirm>
+          </div>
         </div>
       </div>
     </section>
@@ -167,21 +176,21 @@ onUnmounted(() => { secret.value = ''; controller.abort() })
   <n-modal :show="open" :mask-closable="!busy" :close-on-esc="!busy" @update:show="value => { if (!value) close() }">
     <n-card class="account-modal-card mcp-result-modal" title="创建 MCP 令牌" :closable="!busy" @close="close">
       <template v-if="secret">
-        <n-alert type="warning">令牌仅显示一次，请立即保存。含令牌的 AI 提示词可能被记录在剪贴板、AI 对话历史和工具执行记录中，只建议在受信任的个人环境使用。原始命令也可能留在终端历史中；Cursor JSON 会将令牌保存到配置文件。</n-alert>
+        <n-alert type="warning">令牌仅显示一次，请立即保存。含令牌的 AI 提示词可能被记录在剪贴板、AI 对话历史和工具执行记录中，只建议在受信任的个人环境使用。原始命令也可能留在终端历史中；JSON 配置会将令牌保存到配置文件。</n-alert>
 
         <p class="mcp-result-token">{{ secret }}</p>
-        <div class="mcp-code"><div class="mcp-code-label">{{ clients.find(client => client.value === creationClient)?.label }} {{ creationClient === 'cursor' ? 'MCP JSON' : creationPlatform === 'windows' ? 'PowerShell 连接命令' : 'Bash 连接命令' }}（含令牌）</div><pre aria-label="含令牌的连接配置">{{ connectionWithToken() }}</pre></div>
+        <div class="mcp-code"><div class="mcp-code-label">{{ clients.find(client => client.value === creationClient)?.label }} {{ isJsonClient(creationClient) ? 'MCP JSON' : creationPlatform === 'windows' ? 'PowerShell 连接命令' : 'Bash 连接命令' }}（含令牌）</div><pre aria-label="含令牌的连接配置">{{ connectionWithToken() }}</pre></div>
         <div class="mcp-modal-actions">
-          <n-button type="primary" @click="copyConnectionWithToken">{{ creationClient === 'cursor' ? '复制带令牌的 MCP JSON' : '复制带令牌的连接命令' }}</n-button>
+          <n-button type="primary" @click="copyConnectionWithToken">{{ isJsonClient(creationClient) ? '复制带令牌的 MCP JSON' : '复制带令牌的连接命令' }}</n-button>
           <n-button @click="copy(secret)">复制令牌</n-button>
           <n-button @click="copyAgentPromptWithToken">复制含令牌的 AI 安装提示词</n-button>
         </div>
         <p v-if="copyStatus" role="status">{{ copyStatus }}</p>
-        <p>配置针对创建时选择的客户端<span v-if="creationClient !== 'cursor'">和终端</span>生成。复制提示词后可粘贴到 AI 对话框，助手将在具备必要执行权限时协助配置。</p>
+        <p>配置针对创建时选择的客户端<span v-if="!isJsonClient(creationClient)">和终端</span>生成。复制提示词后可粘贴到 AI 对话框，助手将在具备必要执行权限时协助配置。</p>
       </template>
       <form v-else class="auth-form" @submit.prevent="create">
 
-        <p class="mcp-modal-context">创建后将显示 {{ clients.find(client => client.value === creationClient)?.label }}<template v-if="creationClient !== 'cursor'">（{{ creationPlatform === 'windows' ? 'Windows PowerShell' : 'macOS / Linux Bash' }}）</template> 的连接配置。</p>
+        <p class="mcp-modal-context">创建后将显示 {{ clients.find(client => client.value === creationClient)?.label }}<template v-if="!isJsonClient(creationClient)">（{{ creationPlatform === 'windows' ? 'Windows PowerShell' : 'macOS / Linux Bash' }}）</template> 的连接配置。</p>
         <label><span>令牌名称</span><n-input v-model:value="name" maxlength="100" /></label>
         <label><span>权限</span><n-select v-model:value="tokenScope" :options="[{ label: '只读', value: 'read' }, { label: '读写：直接管理资源', value: 'read_write' }]" /></label>
         <n-alert v-if="tokenScope === 'read_write'" type="warning">读写令牌可直接修改资源，且可能影响节点服务；请妥善保管。</n-alert>
@@ -208,7 +217,7 @@ onUnmounted(() => { secret.value = ''; controller.abort() })
 .mcp-endpoint { display: flex; align-items: center; width: 100%; gap: 12px; padding: 12px 20px; border: 0; border-top: 1px solid var(--color-border); background: var(--color-surface-muted); color: var(--color-text-secondary); text-align: left; cursor: pointer; font: inherit; font-size: 12px; }
 .mcp-endpoint code { flex: 1; color: var(--color-text); overflow-wrap: anywhere; }
 .mcp-endpoint:hover, .mcp-client:hover { background: var(--color-primary-soft); }
-.mcp-clients { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.mcp-clients { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .mcp-client { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; border: 1px solid transparent; border-radius: 10px; background: var(--color-surface-muted); color: var(--color-text); font: inherit; text-align: left; cursor: pointer; }
 .mcp-client.selected { border-color: var(--color-primary); background: var(--color-surface); }
 .mcp-client-icon { display: grid; place-items: center; flex: 0 0 30px; height: 30px; border-radius: 8px; background: var(--color-surface); border: 1px solid var(--color-border); font-size: 20px; }

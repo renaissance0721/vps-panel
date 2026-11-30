@@ -94,6 +94,13 @@ func (s *server) registerMCPTools(ms *mcp.Server, identity mcpIdentity) {
 		if err != nil {
 			return nil, nil, err
 		}
+		if checks, ok := result["checks"].([]any); ok {
+			for _, item := range checks {
+				if check, ok := item.(map[string]any); ok && check["code"] == "config.sync" && check["status"] == "fail" {
+					check["detail"] = "error recorded; inspect the Panel for details"
+				}
+			}
+		}
 		return nil, result, nil
 	})
 	mcp.AddTool(ms, mcpDef("check_relay_health", "Analyze saved configuration; does not perform network probes."), func(ctx context.Context, _ *mcp.CallToolRequest, in mcpRelayHealthInput) (*mcp.CallToolResult, any, error) {

@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 const defaultConfigPath = "/etc/vps-panel-agent/config.json"
 
 var agentVersion = "dev"
+var agentUpgradeInProgress atomic.Bool
 
 var (
 	agentHeartbeatInterval     = 10 * time.Second
@@ -498,7 +500,6 @@ func connectAgentOnce(ctx context.Context, value config, configSync *configSynch
 	diagnosticFinished := make(chan diagnostic.Result, 1)
 	diagnosticInProgress := false
 	upgradeFinished := make(chan error, 1)
-	upgradeInProgress := false
 	certificateRenewed := make(chan error, 1)
 	renewalInProgress := false
 	chinaPrefixesRefreshed := make(chan error, 1)
@@ -579,11 +580,11 @@ func connectAgentOnce(ctx context.Context, value config, configSync *configSynch
 				startConfigSync()
 			}
 		case version := <-upgradeRequested:
-			if upgradeInProgress {
+			if !agentUpgradeInProgress.CompareAndSwap(false, true) {
 				continue
 			}
-			upgradeInProgress = true
 			go func() {
+				defer agentUpgradeInProgress.Store(false)
 				upgradeContext, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 				err := prepareAgentUpgrade(
 					upgradeContext, &http.Client{Timeout: 30 * time.Second}, value, version,
@@ -592,10 +593,12 @@ func connectAgentOnce(ctx context.Context, value config, configSync *configSynch
 					reportAgentUpgradeFailure(upgradeContext, &http.Client{Timeout: 10 * time.Second}, value, version, err)
 				}
 				cancel()
-				upgradeFinished <- err
+				select {
+				case upgradeFinished <- err:
+				default:
+				}
 			}()
 		case upgradeErr := <-upgradeFinished:
-			upgradeInProgress = false
 			if upgradeErr != nil {
 				log.Printf("upgrade Agent: %v", upgradeErr)
 			}

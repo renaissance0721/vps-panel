@@ -39,12 +39,12 @@ func (s *server) listAdminUsers(w http.ResponseWriter, r *http.Request, _ auth.U
 	writeJSON(w, http.StatusOK, map[string]any{"users": response})
 }
 
-func (s *server) getAdminUserDetail(w http.ResponseWriter, r *http.Request, _ auth.User) {
+func (s *server) getAdminUserDetail(w http.ResponseWriter, r *http.Request, actor auth.User) {
 	user, ok := s.readManagedUser(w, r)
 	if !ok {
 		return
 	}
-	sources, err := s.carpoolSources(r.Context())
+	sources, err := s.carpoolSources(r.Context(), actor)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -135,7 +135,7 @@ func (s *server) createAdminUserNode(w http.ResponseWriter, r *http.Request, act
 	if request.SourceType == "" && request.ProxyID > 0 {
 		request.SourceType, request.SourceID = "proxy", request.ProxyID
 	}
-	sources, err := s.carpoolSources(r.Context())
+	sources, err := s.carpoolSources(r.Context(), actor)
 	if err != nil {
 		writeInternalError(w, err)
 		return

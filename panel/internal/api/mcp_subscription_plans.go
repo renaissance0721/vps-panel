@@ -108,6 +108,9 @@ func (s *server) registerMCPSubscriptionPlans(ms *mcp.Server, identity mcpIdenti
 		if err := s.requireMCPWrite(ctx, identity); err != nil {
 			return nil, nil, err
 		}
+		if err := s.mcpVisiblePlan(ctx, identity, in.ID); err != nil {
+			return nil, nil, err
+		}
 		v, err := s.subscriptions.GetPlan(ctx, in.ID)
 		if err != nil {
 			return nil, nil, errors.New("plan not found")

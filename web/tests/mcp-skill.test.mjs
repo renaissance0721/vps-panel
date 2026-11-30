@@ -17,8 +17,9 @@ test('VPS Panel skill metadata and documented tools match the MCP server', async
     assert.ok(registered.has(name), `tool ${name} is not registered`)
     assert.ok(skill.includes(`\`${name}\``), `skill does not describe ${name}`)
   }
-  for (const name of ['get_routing_ini', 'validate_routing_ini', 'preview_routing_ini', 'create_routing_from_ini', 'update_routing_from_ini']) {
+  for (const name of ['get_routing_ini', 'validate_routing_ini', 'preview_routing_ini', 'create_routing_from_ini', 'update_routing_from_ini', 'run_server_diagnostics', 'migrate_proxy_kernel']) {
     assert.ok(registered.has(name), `tool ${name} is not registered`)
     assert.ok(skill.includes(`\`${name}\``), `skill does not describe ${name}`)
   }
+  assert.match(skill, /NEVER control the user's browser/)
 })

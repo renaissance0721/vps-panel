@@ -547,6 +547,18 @@ export const mcpTools = [
     "domain": "服务器与概览"
   },
   {
+    "name": "run_server_diagnostics",
+    "description": "Run online diagnostics on an accessible server and return structured checks.",
+    "write": false,
+    "domain": "服务器与概览"
+  },
+  {
+    "name": "migrate_proxy_kernel",
+    "description": "Migrate a Hysteria2 proxy kernel between xray and sing-box; Agent sync is asynchronous.",
+    "write": true,
+    "domain": "代理与客户端"
+  },
+  {
     "name": "check_relay_health",
     "description": "Analyze saved configuration; does not perform network probes.",
     "write": false,

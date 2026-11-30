@@ -85,6 +85,17 @@ func (s *server) registerMCPTools(ms *mcp.Server, identity mcpIdentity) {
 		}
 		return nil, result, nil
 	})
+	mcp.AddTool(ms, mcpDef("run_server_diagnostics", "Run online diagnostics on an accessible server and return structured checks."), func(ctx context.Context, _ *mcp.CallToolRequest, in mcpServerID) (*mcp.CallToolResult, any, error) {
+		v, err := s.mcpVisibleServer(ctx, user, in.ServerID)
+		if err != nil {
+			return nil, nil, err
+		}
+		result, err := s.mcpInvoke(ctx, user, "POST", v.ID, nil, s.diagnoseServer)
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, result, nil
+	})
 	mcp.AddTool(ms, mcpDef("check_relay_health", "Analyze saved configuration; does not perform network probes."), func(ctx context.Context, _ *mcp.CallToolRequest, in mcpRelayHealthInput) (*mcp.CallToolResult, any, error) {
 		if in.RelayID < 0 {
 			return nil, nil, errors.New("invalid relay ID")
@@ -232,7 +243,11 @@ func (s *server) registerMCPTools(ms *mcp.Server, identity mcpIdentity) {
 				return nil, nil, errors.New("access check failed")
 			}
 			if ok {
-				out = append(out, map[string]any{"id": v.ID, "name": v.Name, "server_id": v.ServerID, "server_name": v.ServerName, "protocol": v.Protocol, "enabled": v.Enabled, "node_role": v.NodeRole, "updated_at": v.UpdatedAt})
+				item := map[string]any{"id": v.ID, "name": v.Name, "server_id": v.ServerID, "server_name": v.ServerName, "protocol": v.Protocol, "kernel": v.Kernel, "listen_port": v.ListenPort, "enabled": v.Enabled, "node_role": v.NodeRole, "updated_at": v.UpdatedAt}
+				if v.KernelMigration != nil {
+					item["kernel_migration"] = map[string]any{"target_kernel": v.KernelMigration.TargetKernel, "status": v.KernelMigration.Status, "requested_version": v.KernelMigration.RequestedVersion}
+				}
+				out = append(out, item)
 			}
 		}
 		if err := s.mcpOrderItems(ctx, user, listorder.Proxies, out); err != nil {

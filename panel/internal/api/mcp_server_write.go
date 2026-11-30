@@ -14,6 +14,8 @@ import (
 
 type mcpCreateServer struct {
 	Name                     string  `json:"name"`
+	Vendor                   string  `json:"vendor,omitempty"`
+	CountryOverrideCode      *string `json:"country_override_code,omitempty"`
 	Visibility               string  `json:"visibility,omitempty"`
 	UserIDs                  []int64 `json:"user_ids,omitempty"`
 	BandwidthMbps            *int64  `json:"bandwidth_mbps,omitempty"`
@@ -28,6 +30,7 @@ type mcpCreateServer struct {
 type mcpUpdateServer struct {
 	ServerID                 int64   `json:"server_id"`
 	Name                     string  `json:"name,omitempty"`
+	Vendor                   *string `json:"vendor,omitempty"`
 	BandwidthMbps            *int64  `json:"bandwidth_mbps,omitempty"`
 	NetworkStack             *string `json:"network_stack,omitempty"`
 	CountryOverrideCode      *string `json:"country_override_code,omitempty"`
@@ -82,16 +85,21 @@ func (s *server) registerMCPServerWrites(ms *mcp.Server, identity mcpIdentity) {
 			}
 		}
 		s.probeMu.Lock()
-		created, err := s.servers.CreateWithSettings(ctx, serverstore.CreateServerInput{Name: in.Name, Visibility: in.Visibility, UserIDs: in.UserIDs, CreatorID: identity.user.ID, BandwidthMbps: in.BandwidthMbps, NetworkStack: in.NetworkStack, BoundDomainIPv4: in.BoundDomainIPv4, BoundDomainIPv6: in.BoundDomainIPv6, ExpiresAt: expires, RenewalPeriodMonths: in.RenewalPeriodMonths, AutoRenew: in.AutoRenew, MonthlyTrafficLimitBytes: in.MonthlyTrafficLimitBytes})
+		created, err := s.servers.CreateWithSettings(ctx, serverstore.CreateServerInput{Name: in.Name, Vendor: in.Vendor, Visibility: in.Visibility, UserIDs: in.UserIDs, CreatorID: identity.user.ID, BandwidthMbps: in.BandwidthMbps, NetworkStack: in.NetworkStack, BoundDomainIPv4: in.BoundDomainIPv4, BoundDomainIPv6: in.BoundDomainIPv6, ExpiresAt: expires, RenewalPeriodMonths: in.RenewalPeriodMonths, AutoRenew: in.AutoRenew, MonthlyTrafficLimitBytes: in.MonthlyTrafficLimitBytes})
 		s.probeMu.Unlock()
 		if err != nil {
-			return nil, nil, errors.New("server creation rejected: check name and access settings")
+			return nil, nil, errors.New("server creation rejected: check name, vendor, and access settings")
+		}
+		if in.CountryOverrideCode != nil {
+			if updated, countryErr := s.servers.UpdateCountryOverride(ctx, created.ID, in.CountryOverrideCode); countryErr == nil {
+				created.Server = updated
+			}
 		}
 		req, _ := http.NewRequestWithContext(ctx, "POST", "http://localhost/internal", nil)
 		s.recordAudit(req, identity.user, "server.create", "server", created.ID, "通过 MCP 创建服务器")
 		return nil, map[string]any{"saved": true, "server": mcpServerSummary(created.Server), "agent_enrollment": "not enrolled; generate an installation command in the Panel"}, nil
 	})
-	mcp.AddTool(ms, mcpWriteDef("update_server", "Update one server setting group (name, network, domains, expiry, traffic, or outbound). dry_run previews renaming only.", true), func(ctx context.Context, _ *mcp.CallToolRequest, in mcpUpdateServer) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(ms, mcpWriteDef("update_server", "Update one or more server setting groups (name, vendor, country, network, domains, expiry, traffic, or outbound). dry_run previews renaming only.", true), func(ctx context.Context, _ *mcp.CallToolRequest, in mcpUpdateServer) (*mcp.CallToolResult, any, error) {
 		if err := s.requireMCPWrite(ctx, identity); err != nil {
 			return nil, nil, err
 		}
@@ -102,57 +110,76 @@ func (s *server) registerMCPServerWrites(ms *mcp.Server, identity mcpIdentity) {
 		if err = s.servers.EnsureMutable(ctx, in.ServerID); err != nil {
 			return nil, nil, errors.New("server unavailable")
 		}
-		changes := map[string]any{}
+		groups := []map[string]any{}
 		if in.Name != "" {
-			changes["name"] = in.Name
+			groups = append(groups, map[string]any{"name": in.Name})
 		}
-		if in.BandwidthMbps != nil {
-			changes["bandwidth_mbps"] = *in.BandwidthMbps
-		}
-		if in.NetworkStack != nil {
-			changes["network_stack"] = *in.NetworkStack
+		if in.Vendor != nil {
+			groups = append(groups, map[string]any{"vendor": *in.Vendor})
 		}
 		if in.CountryOverrideCode != nil {
-			changes["country_override_code"] = *in.CountryOverrideCode
+			groups = append(groups, map[string]any{"country_override_code": *in.CountryOverrideCode})
 		}
+		network := map[string]any{}
+		if in.BandwidthMbps != nil {
+			network["bandwidth_mbps"] = *in.BandwidthMbps
+		}
+		if in.NetworkStack != nil {
+			network["network_stack"] = *in.NetworkStack
+		}
+		if len(network) > 0 {
+			groups = append(groups, network)
+		}
+		domains := map[string]any{}
 		if in.BoundDomainIPv4 != nil {
-			changes["bound_domain_ipv4"] = *in.BoundDomainIPv4
+			domains["bound_domain_ipv4"] = *in.BoundDomainIPv4
 		}
 		if in.BoundDomainIPv6 != nil {
-			changes["bound_domain_ipv6"] = *in.BoundDomainIPv6
+			domains["bound_domain_ipv6"] = *in.BoundDomainIPv6
 		}
-		if in.OutboundPreference != nil {
-			changes["outbound_preference"] = *in.OutboundPreference
+		if len(domains) > 0 {
+			groups = append(groups, domains)
 		}
-		if in.BlockChinaInbound != nil {
-			changes["block_china_inbound"] = *in.BlockChinaInbound
-		}
+		renewal := map[string]any{}
 		if in.ExpiresAt != nil {
-			changes["expires_at"] = *in.ExpiresAt
+			renewal["expires_at"] = *in.ExpiresAt
 		}
 		if in.RenewalPeriodMonths != nil {
-			changes["renewal_period_months"] = *in.RenewalPeriodMonths
+			renewal["renewal_period_months"] = *in.RenewalPeriodMonths
 		}
 		if in.AutoRenew != nil {
-			changes["auto_renew"] = *in.AutoRenew
+			renewal["auto_renew"] = *in.AutoRenew
 		}
+		if len(renewal) > 0 {
+			groups = append(groups, renewal)
+		}
+		traffic := map[string]any{}
 		if in.MonthlyTrafficLimitBytes != nil {
-			changes["monthly_traffic_limit_bytes"] = *in.MonthlyTrafficLimitBytes
+			traffic["monthly_traffic_limit_bytes"] = *in.MonthlyTrafficLimitBytes
 		}
 		if in.TrafficCountMode != nil {
-			changes["traffic_count_mode"] = *in.TrafficCountMode
+			traffic["traffic_count_mode"] = *in.TrafficCountMode
 		}
 		if in.TrafficResetDay != nil {
-			changes["traffic_reset_day"] = *in.TrafficResetDay
+			traffic["traffic_reset_day"] = *in.TrafficResetDay
 		}
 		if in.TrafficResetTime != nil {
-			changes["traffic_reset_time"] = *in.TrafficResetTime
+			traffic["traffic_reset_time"] = *in.TrafficResetTime
 		}
-		if len(changes) == 0 {
+		if len(traffic) > 0 {
+			groups = append(groups, traffic)
+		}
+		if in.OutboundPreference != nil {
+			groups = append(groups, map[string]any{"outbound_preference": *in.OutboundPreference})
+		}
+		if in.BlockChinaInbound != nil {
+			groups = append(groups, map[string]any{"block_china_inbound": *in.BlockChinaInbound})
+		}
+		if len(groups) == 0 {
 			return nil, nil, errors.New("no server setting provided")
 		}
 		if in.DryRun {
-			if len(changes) != 1 || in.Name == "" {
+			if len(groups) != 1 || in.Name == "" {
 				return nil, nil, errors.New("dry_run is supported for renaming only")
 			}
 			name, err := serverstore.NormalizeName(in.Name)
@@ -161,11 +188,14 @@ func (s *server) registerMCPServerWrites(ms *mcp.Server, identity mcpIdentity) {
 			}
 			return nil, map[string]any{"dry_run": true, "server_id": v.ID, "before": v.Name, "after": name, "agent_sync_required": false}, nil
 		}
-		result, err := s.mcpInvoke(ctx, identity.user, "PATCH", v.ID, changes, s.updateServerExpiration)
-		if err != nil {
-			return nil, nil, err
+		var result map[string]any
+		for _, changes := range groups {
+			result, err = s.mcpInvoke(ctx, identity.user, "PATCH", v.ID, changes, s.updateServerExpiration)
+			if err != nil {
+				return nil, nil, err
+			}
 		}
-		out := map[string]any{"saved": true, "server": mcpPublicEntity(result["server"], "id", "name", "status", "bandwidth_mbps", "network_stack", "country_override_code"), "agent_sync_required": in.OutboundPreference != nil || in.BlockChinaInbound != nil}
+		out := map[string]any{"saved": true, "server": mcpPublicEntity(result["server"], "id", "name", "vendor", "status", "bandwidth_mbps", "network_stack", "country_override_code"), "agent_sync_required": in.OutboundPreference != nil || in.BlockChinaInbound != nil}
 		if in.OutboundPreference != nil || in.BlockChinaInbound != nil {
 			out["agent_sync"] = s.mcpSync(ctx, identity.user, v.ID)
 		}

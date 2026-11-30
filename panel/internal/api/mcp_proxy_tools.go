@@ -9,44 +9,62 @@ import (
 )
 
 type mcpCreateProxy struct {
-	ServerID          int64  `json:"server_id"`
-	Name              string `json:"name"`
-	ListenPort        int    `json:"listen_port"`
-	Protocol          string `json:"protocol,omitempty"`
-	Security          string `json:"security,omitempty"`
-	TLSMode           string `json:"tls_mode,omitempty"`
-	Certificate       string `json:"certificate,omitempty"`
-	PrivateKey        string `json:"private_key,omitempty"`
-	ServerName        string `json:"server_name,omitempty"`
-	RealityTarget     string `json:"reality_target,omitempty"`
-	Method            string `json:"method,omitempty"`
-	ListenFamily      string `json:"listen_family,omitempty"`
-	EntryHostMode     string `json:"entry_host_mode,omitempty"`
-	EntryHost         string `json:"entry_host,omitempty"`
-	NodeRole          string `json:"node_role,omitempty"`
-	Enabled           *bool  `json:"enabled,omitempty"`
-	FirstClientName   string `json:"first_client_name,omitempty"`
-	FirstClientUDP443 bool   `json:"first_client_udp443,omitempty"`
+	ServerID           int64  `json:"server_id"`
+	Name               string `json:"name"`
+	ListenPort         int    `json:"listen_port"`
+	Protocol           string `json:"protocol,omitempty"`
+	Kernel             string `json:"kernel,omitempty"`
+	Security           string `json:"security,omitempty"`
+	TLSMode            string `json:"tls_mode,omitempty"`
+	Certificate        string `json:"certificate,omitempty"`
+	PrivateKey         string `json:"private_key,omitempty"`
+	ServerName         string `json:"server_name,omitempty"`
+	RealityTarget      string `json:"reality_target,omitempty"`
+	Method             string `json:"method,omitempty"`
+	UpMbps             int    `json:"up_mbps,omitempty"`
+	DownMbps           int    `json:"down_mbps,omitempty"`
+	ObfsPassword       string `json:"obfs_password,omitempty"`
+	PortHoppingEnabled bool   `json:"port_hopping_enabled,omitempty"`
+	PortHoppingStart   int    `json:"port_hopping_start,omitempty"`
+	PortHoppingEnd     int    `json:"port_hopping_end,omitempty"`
+	ListenFamily       string `json:"listen_family,omitempty"`
+	EntryHostMode      string `json:"entry_host_mode,omitempty"`
+	EntryHost          string `json:"entry_host,omitempty"`
+	NodeRole           string `json:"node_role,omitempty"`
+	Enabled            *bool  `json:"enabled,omitempty"`
+	FirstClientName    string `json:"first_client_name,omitempty"`
+	FirstClientUDP443  bool   `json:"first_client_udp443,omitempty"`
 }
 type mcpProxyChanges struct {
-	Name          *string `json:"name,omitempty"`
-	ListenPort    *int    `json:"listen_port,omitempty"`
-	ListenFamily  *string `json:"listen_family,omitempty"`
-	EntryHostMode *string `json:"entry_host_mode,omitempty"`
-	EntryHost     *string `json:"entry_host,omitempty"`
-	NodeRole      *string `json:"node_role,omitempty"`
-	Enabled       *bool   `json:"enabled,omitempty"`
-	Security      *string `json:"security,omitempty"`
-	TLSMode       *string `json:"tls_mode,omitempty"`
-	ServerName    *string `json:"server_name,omitempty"`
-	RealityTarget *string `json:"reality_target,omitempty"`
-	Method        *string `json:"method,omitempty"`
-	Certificate   *string `json:"certificate,omitempty"`
-	PrivateKey    *string `json:"private_key,omitempty"`
+	Name               *string `json:"name,omitempty"`
+	ListenPort         *int    `json:"listen_port,omitempty"`
+	ListenFamily       *string `json:"listen_family,omitempty"`
+	EntryHostMode      *string `json:"entry_host_mode,omitempty"`
+	EntryHost          *string `json:"entry_host,omitempty"`
+	NodeRole           *string `json:"node_role,omitempty"`
+	Enabled            *bool   `json:"enabled,omitempty"`
+	Kernel             *string `json:"kernel,omitempty"`
+	Security           *string `json:"security,omitempty"`
+	TLSMode            *string `json:"tls_mode,omitempty"`
+	ServerName         *string `json:"server_name,omitempty"`
+	RealityTarget      *string `json:"reality_target,omitempty"`
+	Method             *string `json:"method,omitempty"`
+	Certificate        *string `json:"certificate,omitempty"`
+	PrivateKey         *string `json:"private_key,omitempty"`
+	UpMbps             *int    `json:"up_mbps,omitempty"`
+	DownMbps           *int    `json:"down_mbps,omitempty"`
+	ObfsPassword       *string `json:"obfs_password,omitempty"`
+	PortHoppingEnabled *bool   `json:"port_hopping_enabled,omitempty"`
+	PortHoppingStart   *int    `json:"port_hopping_start,omitempty"`
+	PortHoppingEnd     *int    `json:"port_hopping_end,omitempty"`
 }
 type mcpUpdateProxy struct {
 	ID      int64           `json:"id"`
 	Changes mcpProxyChanges `json:"changes"`
+}
+type mcpMigrateProxyKernel struct {
+	ID     int64  `json:"id"`
+	Kernel string `json:"kernel"`
 }
 
 func (s *server) registerMCPProxyTools(ms *mcp.Server, identity mcpIdentity) {
@@ -78,6 +96,20 @@ func (s *server) registerMCPProxyTools(ms *mcp.Server, identity mcpIdentity) {
 			return nil, nil, errors.New("no proxy changes provided")
 		}
 		out, err := s.mcpWriteHandler(ctx, identity, "PATCH", in.ID, v.ServerID, in.Changes, s.updateProxy, "proxy")
+		return nil, out, err
+	})
+	mcp.AddTool(ms, mcpWriteDef("migrate_proxy_kernel", "Migrate a Hysteria2 proxy kernel between xray and sing-box; Agent sync is asynchronous.", true), func(ctx context.Context, _ *mcp.CallToolRequest, in mcpMigrateProxyKernel) (*mcp.CallToolResult, any, error) {
+		if err := s.requireMCPWrite(ctx, identity); err != nil {
+			return nil, nil, err
+		}
+		v, err := s.proxyForUser(ctx, identity.user, in.ID)
+		if err != nil {
+			return nil, nil, errors.New("proxy not found")
+		}
+		if in.Kernel == "" {
+			return nil, nil, errors.New("target kernel is required")
+		}
+		out, err := s.mcpWriteHandler(ctx, identity, "PATCH", in.ID, v.ServerID, map[string]string{"kernel": in.Kernel}, s.updateProxy, "proxy")
 		return nil, out, err
 	})
 	mcp.AddTool(ms, mcpWriteDef("set_proxy_enabled", "Enable or disable one proxy; Agent sync is asynchronous.", true), func(ctx context.Context, _ *mcp.CallToolRequest, in mcpToggle) (*mcp.CallToolResult, any, error) {

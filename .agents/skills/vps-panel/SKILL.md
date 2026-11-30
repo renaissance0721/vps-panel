@@ -5,6 +5,11 @@ description: Manage and troubleshoot a connected VPS Panel using its MCP busines
 
 # VPS Panel MCP
 
+## Strict prohibitions
+
+- **NEVER control the user's browser**: Do not open, navigate, click, fill forms, or automate any web browser / Panel Web UI (and never forge browser cookies or scrape Panel HTML), neither as a primary approach nor as a fallback.
+- Use only the registered `vps-panel` MCP tools. If a requested action is not exposed by the connected MCP server or is denied by permissions, report the limitation clearly to the user and stop.
+
 Use the connected `vps-panel` MCP server for the user's Panel. Discover its currently available tools and input schemas; different installations may run different versions. The Panel administrator enables MCP and creates a read or read_write token in AI / MCP settings. The endpoint is the Panel origin plus `/mcp`. Codex can use the configured bearer-token environment variable; never put its value in instructions, logs, source files, or a chat response.
 
 ## Find the right resource
@@ -13,8 +18,8 @@ Use `get_panel_info` to identify the connected Panel and `list_servers`, `list_p
 
 ## Operations
 
-- Server: `get_server_details`, `get_server_metrics`, and `get_latency_history` inspect a server; `create_server` creates a record and `update_server` changes supported settings. `update_server` supports `dry_run` for a rename only. `set_server_order` accepts all visible active `server_ids` in final top-to-bottom order and optionally `dry_run: true`. Agent enrollment credentials are not returned by `create_server`; use the Panel's existing enrollment flow if needed.
-- Proxy: `create_proxy`, `update_proxy`, `set_proxy_enabled`, and `delete_proxy` use the Panel's validation. Look up the proxy first; deletion requires its current `expected_name` to guard against targeting the wrong ID.
+- Server: `get_server_details`, `get_server_metrics`, `get_latency_history`, and `run_server_diagnostics` inspect or diagnose a server; `create_server` creates a record (supporting `vendor` and `country_override_code`) and `update_server` updates one or more supported setting groups (including `vendor`). `update_server` supports `dry_run` for a rename only. `set_server_order` accepts all visible active `server_ids` in final top-to-bottom order and optionally `dry_run: true`. Agent enrollment credentials are not returned by `create_server`; use the Panel's existing enrollment flow if needed.
+- Proxy: `create_proxy`, `update_proxy`, `migrate_proxy_kernel`, `set_proxy_enabled`, and `delete_proxy` use the Panel's validation and capability checks, including Hysteria2 (`protocol: "hysteria2"`, `kernel: "xray" | "sing-box"`, `up_mbps`, `down_mbps`, `obfs_password`, `port_hopping_enabled`, `port_hopping_start`, `port_hopping_end`). Use `migrate_proxy_kernel` to switch a Hysteria2 proxy between `xray` and `sing-box` separately from other edits. Look up the proxy first; deletion requires its current `expected_name` to guard against targeting the wrong ID.
 - Relay: `check_relay_health` analyzes saved configuration, not live network reachability. Use `create_relay`, `update_relay`, `set_relay_enabled`, and `delete_relay` for ordinary managed relays. A proxy target may need both proxy and client IDs. Subscription-managed or user-owned relays have separate lifecycle restrictions.
 - Subscription and carpool: `list_subscriptions` summarizes the current administrator's personal subscriptions and managed subscriber accounts; `list_carpool_nodes` summarizes assignments. Discover the subscription tools described below on the connected server before using them.
 - Monitor: combine server metrics and latency history with Panel status. Missing metrics are not healthy zero values. No arbitrary network probe, SSH, or shell tool is implied.

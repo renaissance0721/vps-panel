@@ -137,7 +137,7 @@ func (s *server) mcpWriteHandler(ctx context.Context, identity mcpIdentity, meth
 		out["dependent_server_sync"] = "not_checked"
 	}
 	if entity != "" {
-		out[entity] = mcpPublicEntity(result[entity], "id", "server_id", "name", "protocol", "listen_port", "enabled", "network", "target_type", "target_address_ready")
+		out[entity] = mcpPublicEntity(result[entity], "id", "server_id", "name", "protocol", "kernel", "kernel_migration", "listen_port", "enabled", "network", "target_type", "target_address_ready")
 	}
 	return out, nil
 }

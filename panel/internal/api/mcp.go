@@ -43,8 +43,10 @@ func mcpBounds(limit, offset, n int) (int, int, error) {
 func mcpDef(name, description string) *mcp.Tool {
 	return &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}
 }
+const mcpServerInstructions = "You are connected to VPS Panel via MCP. STRICT RULE: NEVER open, navigate, click, or automate the user's web browser or Panel web UI (and never forge browser sessions or scrape Panel HTML) as a primary method or fallback. Always use registered MCP tools only. If a requested action is unavailable in the registered MCP tools or denied by permissions, report the limitation clearly to the user and stop."
+
 func (s *server) mcpServer(identity mcpIdentity, requestID string) *mcp.Server {
-	ms := mcp.NewServer(&mcp.Implementation{Name: "vps-panel", Version: s.panelVersion}, nil)
+	ms := mcp.NewServer(&mcp.Implementation{Name: "vps-panel", Version: s.panelVersion}, &mcp.ServerOptions{Instructions: mcpServerInstructions})
 	ms.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			if method != "tools/call" {
@@ -53,7 +55,7 @@ func (s *server) mcpServer(identity mcpIdentity, requestID string) *mcp.Server {
 			name := "unknown"
 			if call, ok := req.(*mcp.CallToolRequest); ok && call != nil && call.Params != nil {
 				switch call.Params.Name {
-				case "list_servers", "get_server_details", "get_server_metrics", "get_latency_history", "list_proxies", "list_relays", "check_relay_health", "list_subscriptions", "list_carpool_nodes", "get_panel_info", "create_server", "update_server", "set_server_order", "create_proxy", "update_proxy", "set_proxy_enabled", "delete_proxy", "create_relay", "update_relay", "set_relay_enabled", "delete_relay", "list_proxy_clients", "set_proxy_order", "set_relay_order", "set_landing_order", "set_user_order", "set_personal_subscription_order", "set_published_node_order", "list_landings", "list_users", "list_personal_subscriptions", "list_published_nodes", "get_proxy_client", "create_proxy_client", "update_proxy_client", "delete_proxy_client", "reset_proxy_client_traffic", "assign_proxy_client", "set_client_relay_port_count", "get_proxy_client_share", "get_landing", "create_landing", "update_landing", "delete_landing", "get_landing_share", "get_agent_status", "create_agent_enrollment", "upgrade_server_agent", "get_server_access", "update_server_access", "get_server_traffic", "set_server_traffic_adjustment", "clear_server_traffic_adjustment", "get_personal_subscription", "create_personal_subscription", "update_personal_subscription", "delete_personal_subscription", "list_personal_subscription_sources", "set_personal_subscription_nodes", "set_personal_subscription_routing_bindings", "preview_personal_subscription_mihomo", "preview_personal_subscription_shadowrocket", "regenerate_personal_subscription_token":
+				case "list_servers", "get_server_details", "get_server_metrics", "get_latency_history", "run_server_diagnostics", "list_proxies", "list_relays", "check_relay_health", "list_subscriptions", "list_carpool_nodes", "get_panel_info", "create_server", "update_server", "set_server_order", "create_proxy", "update_proxy", "migrate_proxy_kernel", "set_proxy_enabled", "delete_proxy", "create_relay", "update_relay", "set_relay_enabled", "delete_relay", "list_proxy_clients", "set_proxy_order", "set_relay_order", "set_landing_order", "set_user_order", "set_personal_subscription_order", "set_published_node_order", "list_landings", "list_users", "list_personal_subscriptions", "list_published_nodes", "get_proxy_client", "create_proxy_client", "update_proxy_client", "delete_proxy_client", "reset_proxy_client_traffic", "assign_proxy_client", "set_client_relay_port_count", "get_proxy_client_share", "get_landing", "create_landing", "update_landing", "delete_landing", "get_landing_share", "get_agent_status", "create_agent_enrollment", "upgrade_server_agent", "get_server_access", "update_server_access", "get_server_traffic", "set_server_traffic_adjustment", "clear_server_traffic_adjustment", "get_personal_subscription", "create_personal_subscription", "update_personal_subscription", "delete_personal_subscription", "list_personal_subscription_sources", "set_personal_subscription_nodes", "set_personal_subscription_routing_bindings", "preview_personal_subscription_mihomo", "preview_personal_subscription_shadowrocket", "regenerate_personal_subscription_token":
 					name = call.Params.Name
 				case "list_subscription_plans", "get_subscription_plan", "create_subscription_plan", "update_subscription_plan", "delete_subscription_plan", "set_subscription_plan_nodes", "set_subscription_plan_routing_bindings":
 					name = call.Params.Name
@@ -152,7 +154,7 @@ func mcpServerSummary(v serverstore.Server) map[string]any {
 	if v.CountryOverrideCode != nil {
 		country = *v.CountryOverrideCode
 	}
-	return map[string]any{"id": v.ID, "name": v.Name, "status": v.Status, "country_code": country, "bandwidth_mbps": v.BandwidthMbps, "network_stack": v.NetworkStack, "expires_at": v.ExpiresAt, "auto_renew": v.AutoRenew, "updated_at": v.UpdatedAt}
+	return map[string]any{"id": v.ID, "name": v.Name, "vendor": v.Vendor, "status": v.Status, "country_code": country, "bandwidth_mbps": v.BandwidthMbps, "network_stack": v.NetworkStack, "expires_at": v.ExpiresAt, "auto_renew": v.AutoRenew, "updated_at": v.UpdatedAt}
 }
 func (s *server) mcpAuditLogs(w http.ResponseWriter, r *http.Request, _ auth.User) {
 	rows, err := s.db.QueryContext(r.Context(), `SELECT a.id,t.name,a.tool_name,a.called_at,a.duration_ms,a.success,a.error_code FROM mcp_audit_logs a JOIN mcp_tokens t ON t.id=a.token_id ORDER BY a.id DESC LIMIT 100`)

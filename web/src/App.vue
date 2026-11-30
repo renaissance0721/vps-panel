@@ -49,6 +49,7 @@ import SubscriptionManagementView from './views/SubscriptionManagementView.vue'
 import AuditLogView from './views/AuditLogView.vue'
 import MailSettingsView from './views/MailSettingsView.vue'
 import MCPSettingsView from './views/MCPSettingsView.vue'
+import SortSettingsView from './views/SortSettingsView.vue'
 import AccountMenu from './components/AccountMenu.vue'
 import { userRoleLabel } from './format'
 import { createNavigation, type AdminPage, type SubscriptionTab } from './navigation'
@@ -614,6 +615,7 @@ onUnmounted(() => {
                 <AccountManagementView v-if="currentPage === 'accounts' && state.user?.role === 'admin'" />
                 <CarpoolPanelView v-if="currentPage === 'carpool' && state.user?.role === 'admin'" />
                 <div v-if="currentPage === 'settings' && state.user?.role === 'admin'" class="settings-page">
+                  <SortSettingsView :servers="servers" @sorted="loadServers" />
                   <MailSettingsView />
                   <MCPSettingsView />
                 </div>

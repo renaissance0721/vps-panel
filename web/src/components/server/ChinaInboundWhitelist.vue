@@ -105,37 +105,45 @@ function submitEntry() {
 
 <template>
   <div class="china-whitelist">
-    <div class="section-heading"><strong>IP 白名单</strong><small>{{ entries.length }} 个地址</small></div>
-    <p>以下来源 IP 不受中国 IP 入站限制影响，使用目标服务器实际看到的来源地址。仅影响受管 Proxy 和 Relay 端口，不影响 SSH、其他防火墙规则或服务认证。</p>
+    <div class="china-whitelist-header">
+      <div class="china-whitelist-heading">
+        <strong>IP 白名单</strong>
+        <small>{{ entries.length }} 个地址</small>
+      </div>
+      <n-button v-if="!formOpen" size="small" secondary :disabled="readonly || busy || !loaded || entries.length >= 128" @click="openForm(null)">+ 添加 IP 或 CIDR</n-button>
+    </div>
+    <p class="china-whitelist-desc">以下来源 IP 不受中国 IP 入站限制影响（仅作用于受管 Proxy / Relay 端口，不影响 SSH）。</p>
     <ErrorDialog v-model:message="error" />
-    <n-alert v-if="message" type="success">{{ message }}</n-alert>
+    <n-alert v-if="message" type="success" closable @close="message = ''">{{ message }}</n-alert>
     <n-alert v-if="server.block_china_inbound && entries.length && !agentDeclaresCapability(server, agentCapabilities.firewallCNWhitelist)" type="warning">当前 Agent 不支持白名单，请升级 Agent；已保存不代表规则已生效。</n-alert>
     <p v-if="loading">正在加载白名单…</p>
-    <n-button v-else-if="!loaded" size="tiny" @click="load(server.id)">重试加载</n-button>
-    <p v-else-if="loaded && !entries.length">暂无白名单。</p>
+    <n-button v-else-if="!loaded" size="small" secondary @click="load(server.id)">重试加载</n-button>
+    <p v-else-if="loaded && !entries.length && !formOpen" class="china-whitelist-empty">暂无白名单</p>
     <div v-for="(entry, index) in entries" :key="entry.address" class="china-whitelist-row">
       <div><strong v-if="entry.remark">{{ entry.remark }}</strong><code>{{ entry.address }}</code></div>
-      <div class="china-whitelist-actions"><n-button size="small" :disabled="readonly || busy" @click="openForm(index)">编辑</n-button><n-popconfirm @positive-click="save(entries.filter((_, i) => i !== index))"><template #trigger><n-button size="small" :disabled="readonly || busy">删除</n-button></template>删除后该来源可能被中国 IP 入站规则阻止，确定删除？</n-popconfirm></div>
+      <div class="china-whitelist-actions"><n-button size="small" secondary :disabled="readonly || busy" @click="openForm(index)">编辑</n-button><n-popconfirm @positive-click="save(entries.filter((_, i) => i !== index))"><template #trigger><n-button size="small" type="error" secondary :disabled="readonly || busy">删除</n-button></template>删除后该来源可能被中国 IP 入站规则阻止，确定删除？</n-popconfirm></div>
     </div>
     <form v-if="formOpen" class="china-whitelist-form" @submit.prevent="submitEntry">
       <label>IP 地址或 CIDR<n-input v-model:value="address" placeholder="IPv4 / IPv6 地址或 CIDR" maxlength="80" /></label>
       <label>备注（可选）<n-input v-model:value="remark" maxlength="100" /></label>
-      <div class="china-whitelist-actions"><n-button size="small" :disabled="busy" @click="formOpen = false">取消</n-button><n-button size="small" type="primary" attr-type="submit" :loading="busy">保存</n-button></div>
+      <div class="china-whitelist-actions"><n-button size="small" secondary :disabled="busy" @click="formOpen = false">取消</n-button><n-button size="small" type="primary" attr-type="submit" :loading="busy">保存</n-button></div>
     </form>
-    <n-button v-else size="small" :disabled="readonly || busy || !loaded || entries.length >= 128" @click="openForm(null)">+ 添加 IP 或 CIDR</n-button>
   </div>
 </template>
 
 <style scoped>
-.china-whitelist { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--color-border); }
-.china-whitelist p { color: var(--color-text-secondary); font-size: 12px; line-height: 1.5; }
-.china-whitelist .n-alert { margin: 8px 0; }
-.china-whitelist-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--color-border); }
+.china-whitelist { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--color-border); }
+.china-whitelist-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.china-whitelist-heading { display: inline-flex; align-items: baseline; gap: 8px; }
+.china-whitelist-heading small { color: var(--color-text-secondary); font-size: 12px; }
+.china-whitelist-desc, .china-whitelist-empty { margin: 6px 0 0; color: var(--color-text-secondary); font-size: 12px; line-height: 1.5; }
+.china-whitelist .n-alert { margin: 8px 0 0; }
+.china-whitelist-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--color-border); }
+.china-whitelist-row:last-of-type { border-bottom: none; }
 .china-whitelist-row strong, .china-whitelist-row code { display: block; overflow-wrap: anywhere; }
 .china-whitelist-row code { font-size: 12px; color: var(--color-text-secondary); }
 .china-whitelist-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.china-whitelist-form { display: grid; gap: 10px; margin: 12px 0; }
+.china-whitelist-form { display: grid; gap: 10px; margin-top: 10px; padding: 12px; border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface); }
 .china-whitelist-form label { display: grid; gap: 5px; font-size: 12px; }
-.china-whitelist > .n-button { margin-top: 10px; }
 @media (max-width: 480px) { .china-whitelist-row { align-items: flex-start; flex-direction: column; } }
 </style>

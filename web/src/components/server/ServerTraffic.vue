@@ -38,11 +38,11 @@ const {
 </script>
 
 <template>
-<template v-if="selectedServer"><div class="section-heading">
+<template v-if="selectedServer"><div class="section-heading server-section-header">
               <h3 class="system-info-title">月流量</h3>
               <div v-if="!selectedServer.archived_at" class="section-heading-actions">
                 <n-button
-                  size="tiny"
+                  size="small"
                   secondary
                   :disabled="submitting || !!selectedServer.decommission_status"
                   @click="openTrafficModal"
@@ -50,7 +50,7 @@ const {
                   修改设置
                 </n-button>
                 <n-button
-                  size="tiny"
+                  size="small"
                   secondary
                   :disabled="submitting || !!selectedServer.decommission_status"
                   @click="openTrafficAdjustmentModal"
@@ -59,7 +59,7 @@ const {
                 </n-button>
               </div>
             </div>
-            <dl class="server-details">
+            <dl class="server-details server-details--two-col">
               <div>
                 <dt>本周期 RX</dt>
                 <dd>{{ formatTrafficBytes(selectedServer.metrics?.cycle_rx_bytes ?? 0) }}</dd>

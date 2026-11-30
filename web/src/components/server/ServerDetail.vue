@@ -223,7 +223,7 @@ function diagnosticCheckMeta(check: DiagnosticCheck) {
             </n-alert>
             <div class="server-detail-grid">
               <section class="server-detail-section">
-                <div class="section-heading basic-info-heading">
+                <div class="section-heading server-section-header">
                   <h3 class="system-info-title">基本信息</h3>
                   <n-button
                     v-if="!selectedServer.archived_at"
@@ -235,188 +235,197 @@ function diagnosticCheckMeta(check: DiagnosticCheck) {
                     修改
                   </n-button>
                 </div>
-            <dl class="server-details">
-              <div><dt>名称</dt><dd>{{ selectedServer.name }}</dd></div>
-              <div><dt>地区</dt><dd>{{ countryLabel(selectedServer) }}</dd></div>
-              <div><dt>带宽</dt><dd>{{ selectedServer.bandwidth_mbps == null ? '未设置' : `${selectedServer.bandwidth_mbps} Mbps` }}</dd></div>
-              <div><dt>网络栈</dt><dd>{{ networkStackLabel(selectedServer.network_stack) }}</dd></div>
-			  <div v-if="selectedServer.bound_domain_ipv4 && selectedServer.network_stack !== 'ipv6'"><dt>IPv4 已绑定域名</dt><dd>{{ selectedServer.bound_domain_ipv4 }}</dd></div>
-			  <div v-if="selectedServer.bound_domain_ipv6 && selectedServer.network_stack !== 'ipv4'"><dt>IPv6 已绑定域名</dt><dd>{{ selectedServer.bound_domain_ipv6 }}</dd></div>
-              <div><dt>状态</dt><dd>{{ statusLabel(selectedServer.status) }}</dd></div>
-              <div><dt>所有者</dt><dd>{{ selectedServer.owner_username || '—' }}</dd></div>
-              <div>
-                <dt>访问范围</dt>
-                <dd>
-                  {{ visibilityLabel(selectedServer.visibility) }}
-                  <template v-if="selectedServer.visibility === 'private'">
-                    · {{ accessUserNames(selectedServer.access_user_ids) }}
-                  </template>
-                </dd>
-              </div>
-              <div>
-                <dt>到期日期</dt>
-                <dd>{{ selectedServer.expires_at ? formatExpirationDate(selectedServer.expires_at) : '不限' }}</dd>
-              </div>
-              <div><dt>续费周期</dt><dd>{{ renewalPeriodLabel(selectedServer.renewal_period_months) }}</dd></div>
-              <div><dt>自动续费</dt><dd>{{ selectedServer.auto_renew ? '已开启' : '已关闭' }}</dd></div>
-              <div v-if="selectedServer.archived_at">
-                <dt>移除时间</dt><dd>{{ formatTime(selectedServer.archived_at) }}</dd>
-              </div>
-            </dl>
+                <dl class="server-details server-details--compact">
+                  <div><dt>名称</dt><dd>{{ selectedServer.name }}</dd></div>
+                  <div><dt>地区</dt><dd>{{ countryLabel(selectedServer) }}</dd></div>
+                  <div><dt>带宽</dt><dd>{{ selectedServer.bandwidth_mbps == null ? '未设置' : `${selectedServer.bandwidth_mbps} Mbps` }}</dd></div>
+                  <div><dt>网络栈</dt><dd>{{ networkStackLabel(selectedServer.network_stack) }}</dd></div>
+                  <div v-if="selectedServer.bound_domain_ipv4 && selectedServer.network_stack !== 'ipv6'"><dt>IPv4 已绑定域名</dt><dd>{{ selectedServer.bound_domain_ipv4 }}</dd></div>
+                  <div v-if="selectedServer.bound_domain_ipv6 && selectedServer.network_stack !== 'ipv4'"><dt>IPv6 已绑定域名</dt><dd>{{ selectedServer.bound_domain_ipv6 }}</dd></div>
+                  <div><dt>状态</dt><dd>{{ statusLabel(selectedServer.status) }}</dd></div>
+                  <div><dt>所有者</dt><dd>{{ selectedServer.owner_username || '—' }}</dd></div>
+                  <div>
+                    <dt>访问范围</dt>
+                    <dd>
+                      {{ visibilityLabel(selectedServer.visibility) }}
+                      <template v-if="selectedServer.visibility === 'private'">
+                        · {{ accessUserNames(selectedServer.access_user_ids) }}
+                      </template>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>到期日期</dt>
+                    <dd>{{ selectedServer.expires_at ? formatExpirationDate(selectedServer.expires_at) : '不限' }}</dd>
+                  </div>
+                  <div><dt>续费周期</dt><dd>{{ renewalPeriodLabel(selectedServer.renewal_period_months) }}</dd></div>
+                  <div><dt>自动续费</dt><dd>{{ selectedServer.auto_renew ? '已开启' : '已关闭' }}</dd></div>
+                  <div v-if="selectedServer.archived_at">
+                    <dt>移除时间</dt><dd>{{ formatTime(selectedServer.archived_at) }}</dd>
+                  </div>
+                </dl>
               </section>
 
               <section class="server-detail-section">
-            <div class="section-heading">
-              <h3 class="system-info-title">Agent</h3>
-              <div class="section-heading-actions">
-              <n-button
-                size="small"
-                secondary
-                :loading="diagnosticLoading"
-                :disabled="!!selectedServer.archived_at || !diagnosticsSupported"
-                :title="diagnosticsSupported ? undefined : '当前 Agent 不支持一键诊断'"
-                @click="openDiagnostics(selectedServer)"
-              >
-                一键诊断
-              </n-button>
-              <small v-if="!diagnosticsSupported" class="secondary-text">当前 Agent 不支持一键诊断</small>
-              <n-button
-                v-if="state?.user?.role === 'admin' && selectedServer.agent_can_self_upgrade && selectedServer.agent_version_status === 'upgrade_available'"
-                size="small"
-                type="primary"
-                secondary
-                :loading="submitting || selectedServer.agent_upgrade_status === 'upgrading'"
-                :disabled="!panelReleaseVersion || selectedServer.status !== 'online' || selectedServer.agent_upgrade_status === 'upgrading' || !!selectedServer.decommission_status"
-                @click="upgradeAgent(selectedServer)"
-              >
-                {{ panelReleaseVersion ? `升级 Agent 到 ${panelReleaseVersion}` : '开发版本不可升级' }}
-              </n-button>
-              </div>
-            </div>
-            <dl class="server-details">
-              <div><dt>Agent 类型</dt><dd>{{ agentImplementationLabel(selectedServer.agent_implementation) }}</dd></div>
-              <div><dt>Agent 版本</dt><dd>{{ selectedServer.agent_version || '—' }}</dd></div>
-              <div><dt>Agent API</dt><dd>{{ agentAPILabel(selectedServer.agent_api_version) }}</dd></div>
-              <div><dt>Panel 版本</dt><dd>{{ health?.version || 'dev' }}</dd></div>
-              <div><dt>升级状态</dt><dd>{{ agentUpgradeStatus(selectedServer) }}</dd></div>
-              <div v-if="selectedServer.agent_upgrade_status === 'failed'"><dt>失败原因</dt><dd><n-button size="tiny" text @click="serverErrorDetail = selectedServer.agent_upgrade_error || '升级失败'">查看报错</n-button></dd></div>
-            </dl>
-            <n-alert v-if="selectedServer.agent_version_status === 'agent_newer'" type="warning" class="form-alert">
-              当前 Agent {{ selectedServer.agent_version }} 高于 Panel {{ health?.version || 'dev' }}，请先升级 Panel；不支持自动降级 Agent。
-            </n-alert>
-            <div v-if="state?.user?.role === 'admin' && bootstrapUpgradeCommand && selectedServer.agent_can_self_upgrade && selectedServer.agent_version_status === 'upgrade_available'" class="secret-field">
-              <strong>旧版 Agent 引导升级命令（无需 Token）</strong>
-              <n-input :value="bootstrapUpgradeCommand" readonly />
-              <n-button size="small" secondary @click="copyUpgradeCommand">{{ copiedUpgradeCommand ? '已复制' : '复制命令' }}</n-button>
-            </div>
+                <div class="section-heading server-section-header">
+                  <h3 class="system-info-title">Agent</h3>
+                  <div class="section-heading-actions">
+                    <n-button
+                      size="small"
+                      secondary
+                      :loading="diagnosticLoading"
+                      :disabled="!!selectedServer.archived_at || !diagnosticsSupported"
+                      :title="diagnosticsSupported ? undefined : '当前 Agent 不支持一键诊断'"
+                      @click="openDiagnostics(selectedServer)"
+                    >
+                      一键诊断
+                    </n-button>
+                    <n-button
+                      v-if="state?.user?.role === 'admin' && selectedServer.agent_can_self_upgrade && selectedServer.agent_version_status === 'upgrade_available'"
+                      size="small"
+                      type="primary"
+                      secondary
+                      :loading="submitting || selectedServer.agent_upgrade_status === 'upgrading'"
+                      :disabled="!panelReleaseVersion || selectedServer.status !== 'online' || selectedServer.agent_upgrade_status === 'upgrading' || !!selectedServer.decommission_status"
+                      @click="upgradeAgent(selectedServer)"
+                    >
+                      {{ panelReleaseVersion ? `升级 Agent 到 ${panelReleaseVersion}` : '开发版本不可升级' }}
+                    </n-button>
+                  </div>
+                </div>
+                <dl class="server-details server-details--compact">
+                  <div><dt>Agent 类型</dt><dd>{{ agentImplementationLabel(selectedServer.agent_implementation) }}</dd></div>
+                  <div><dt>Agent 版本</dt><dd>{{ selectedServer.agent_version || '—' }}</dd></div>
+                  <div><dt>Agent API</dt><dd>{{ agentAPILabel(selectedServer.agent_api_version) }}</dd></div>
+                  <div><dt>Panel 版本</dt><dd>{{ health?.version || 'dev' }}</dd></div>
+                  <div><dt>升级状态</dt><dd>{{ agentUpgradeStatus(selectedServer) }}</dd></div>
+                  <div v-if="selectedServer.agent_upgrade_status === 'failed'"><dt>失败原因</dt><dd><n-button size="small" type="error" secondary @click="serverErrorDetail = selectedServer.agent_upgrade_error || '升级失败'">查看报错</n-button></dd></div>
+                </dl>
+                <div v-if="selectedServer.agent_config_components?.version === selectedServer.desired_state_version" class="agent-components-block">
+                  <span class="agent-components-title">运行组件状态</span>
+                  <div class="agent-component-pills">
+                    <n-tag size="small" :type="selectedServer.agent_config_components.statuses.xray === 'success' ? 'success' : 'error'">Xray：{{ selectedServer.agent_config_components.statuses.xray === 'success' ? '已应用' : '应用失败' }}</n-tag>
+                    <n-tag v-if="selectedServer.agent_config_components.statuses.singbox" size="small" :type="selectedServer.agent_config_components.statuses.singbox === 'success' ? 'success' : selectedServer.agent_config_components.statuses.singbox === 'failed' ? 'error' : 'default'">Sing-box：{{ ({ success: '已应用', failed: '应用失败', unknown: '未知' } as Record<string, string>)[selectedServer.agent_config_components.statuses.singbox] || '未知' }}</n-tag>
+                    <template v-for="key in ['hy2_instances', 'hy2_port_hopping']" :key="key">
+                      <n-tag v-if="selectedServer.agent_config_components.statuses[key]" size="small" :type="selectedServer.agent_config_components.statuses[key] === 'success' ? 'success' : selectedServer.agent_config_components.statuses[key] === 'failed' ? 'error' : 'default'">{{ key === 'hy2_instances' ? 'Hy2 实例' : 'Hy2 端口跳跃' }}：{{ ({ success: '已应用', failed: '应用失败', unsupported: '不支持', unknown: '未知' } as Record<string, string>)[selectedServer.agent_config_components.statuses[key] || ''] || '未知' }}</n-tag>
+                    </template>
+                    <n-tag size="small" :type="selectedServer.agent_config_components.statuses.realm === 'success' ? 'success' : 'error'">Realm：{{ selectedServer.agent_config_components.statuses.realm === 'success' ? '已应用' : '应用失败' }}</n-tag>
+                    <n-tag v-if="selectedServer.agent_config_components.statuses.firewall_environment" size="small" :type="selectedServer.agent_config_components.statuses.firewall_environment === 'supported' ? 'success' : 'warning'">防火墙：{{ ({ supported: '支持', unsupported: '不支持', unknown: '未知', temporarily_unavailable: '暂时不可用' } as Record<string, string>)[selectedServer.agent_config_components.statuses.firewall_environment] }}</n-tag>
+                  </div>
+                </div>
+                <small v-if="!diagnosticsSupported" class="secondary-text">当前 Agent 不支持一键诊断</small>
+                <n-alert v-if="selectedServer.agent_version_status === 'agent_newer'" type="warning" class="form-alert">
+                  当前 Agent {{ selectedServer.agent_version }} 高于 Panel {{ health?.version || 'dev' }}，请先升级 Panel；不支持自动降级 Agent。
+                </n-alert>
+                <div v-if="state?.user?.role === 'admin' && bootstrapUpgradeCommand && selectedServer.agent_can_self_upgrade && selectedServer.agent_version_status === 'upgrade_available'" class="secret-field">
+                  <strong>旧版 Agent 引导升级命令（无需 Token）</strong>
+                  <n-input :value="bootstrapUpgradeCommand" readonly />
+                  <n-button size="small" secondary @click="copyUpgradeCommand">{{ copiedUpgradeCommand ? '已复制' : '复制命令' }}</n-button>
+                </div>
               </section>
-
             </div>
 
             <section class="server-detail-section server-detail-section--wide">
-              <h3 class="system-info-title">出入站管理</h3>
-              <h4>出站</h4>
-            <div class="server-outbound-setting">
-              <span class="server-detail-setting-label">当前出站策略</span>
-              <span class="outbound-preference-buttons">
-                <n-button size="small" :type="selectedServer.outbound_preference === 'auto' ? 'primary' : 'default'" :secondary="selectedServer.outbound_preference === 'auto'" :disabled="serverReadOnly || submitting" @click="setOutboundPreference(selectedServer, 'auto')">系统默认</n-button>
-                <n-button size="small" :type="selectedServer.outbound_preference === 'prefer_ipv4' ? 'primary' : 'default'" :secondary="selectedServer.outbound_preference === 'prefer_ipv4'" :disabled="serverReadOnly || submitting || !outboundPreferenceSupported" @click="setOutboundPreference(selectedServer, 'prefer_ipv4')">优先 IPv4</n-button>
-                <n-button size="small" :type="selectedServer.outbound_preference === 'prefer_ipv6' ? 'primary' : 'default'" :secondary="selectedServer.outbound_preference === 'prefer_ipv6'" :disabled="serverReadOnly || submitting || !outboundPreferenceSupported" @click="setOutboundPreference(selectedServer, 'prefer_ipv6')">优先 IPv6</n-button>
-              </span>
-              <small v-if="!outboundPreferenceSupported" class="outbound-preference-note">当前 Agent 不支持出站 IPv4 / IPv6 偏好。</small>
-              <small v-else-if="!selectedServer.archived_at && selectedServer.status !== 'online'" class="outbound-preference-note">设置会保存，待 Agent 下次上线自动应用。</small>
-            </div>
-              <div class="server-detail-setting">
-              <h4>入站</h4>
-              <div class="section-heading">
-                <strong>中国 IP 入站限制</strong>
-                <n-switch
-                  :value="selectedServer.block_china_inbound"
-                  :disabled="chinaInboundSwitchDisabled"
-                  :title="chinaInboundSwitchTitle"
-                  @update:value="setBlockChinaInbound(selectedServer, $event)"
-                />
+              <div class="section-heading server-section-header">
+                <h3 class="system-info-title">出入站管理</h3>
               </div>
-              <dl class="server-details">
-                <div>
-                  <dt>状态</dt>
-                  <dd>
+
+              <div class="traffic-policy-row">
+                <div class="traffic-policy-label">
+                  <h4>出站</h4>
+                  <span class="server-detail-setting-label">当前出站策略</span>
+                </div>
+                <div class="traffic-policy-control">
+                  <span class="outbound-preference-buttons">
+                    <n-button size="small" :type="selectedServer.outbound_preference === 'auto' ? 'primary' : 'default'" :secondary="selectedServer.outbound_preference === 'auto'" :quaternary="selectedServer.outbound_preference !== 'auto'" :disabled="serverReadOnly || submitting" @click="setOutboundPreference(selectedServer, 'auto')">系统默认</n-button>
+                    <n-button size="small" :type="selectedServer.outbound_preference === 'prefer_ipv4' ? 'primary' : 'default'" :secondary="selectedServer.outbound_preference === 'prefer_ipv4'" :quaternary="selectedServer.outbound_preference !== 'prefer_ipv4'" :disabled="serverReadOnly || submitting || !outboundPreferenceSupported" @click="setOutboundPreference(selectedServer, 'prefer_ipv4')">优先 IPv4</n-button>
+                    <n-button size="small" :type="selectedServer.outbound_preference === 'prefer_ipv6' ? 'primary' : 'default'" :secondary="selectedServer.outbound_preference === 'prefer_ipv6'" :quaternary="selectedServer.outbound_preference !== 'prefer_ipv6'" :disabled="serverReadOnly || submitting || !outboundPreferenceSupported" @click="setOutboundPreference(selectedServer, 'prefer_ipv6')">优先 IPv6</n-button>
+                  </span>
+                  <small v-if="!outboundPreferenceSupported" class="outbound-preference-note">当前 Agent 不支持出站 IPv4 / IPv6 偏好。</small>
+                  <small v-else-if="!selectedServer.archived_at && selectedServer.status !== 'online'" class="outbound-preference-note">设置会保存，待 Agent 下次上线自动应用。</small>
+                </div>
+              </div>
+
+              <div class="traffic-policy-divider"></div>
+
+              <div class="inbound-policy-block">
+                <div class="inbound-policy-header">
+                  <div class="inbound-policy-title">
+                    <h4>入站</h4>
+                    <strong>中国 IP 入站限制</strong>
                     <n-tag :type="chinaInboundState?.type ?? 'default'" size="small">
                       {{ chinaInboundState?.label }}
                     </n-tag>
-                    <small
-                      v-if="chinaInboundState && chinaInboundState.key !== 'failed' && chinaInboundState.key !== 'unsupported_enabled'"
-                      class="outbound-preference-note"
-                    >
-                      {{ chinaInboundState.detail }}
-                    </small>
-                  </dd>
+                  </div>
+                  <n-switch
+                    :value="selectedServer.block_china_inbound"
+                    :disabled="chinaInboundSwitchDisabled"
+                    :title="chinaInboundSwitchTitle"
+                    @update:value="setBlockChinaInbound(selectedServer, $event)"
+                  />
                 </div>
-              </dl>
-              <p v-if="selectedServer.agent_config_components?.version === selectedServer.desired_state_version" class="secondary-text">
-                Xray：{{ selectedServer.agent_config_components.statuses.xray === 'success' ? '已应用' : '应用失败' }}；
-				<span v-if="selectedServer.agent_config_components.statuses.singbox">Sing-box：{{ ({ success: '已应用', failed: '应用失败', unknown: '未知' } as Record<string, string>)[selectedServer.agent_config_components.statuses.singbox] || '未知' }}；</span>
-				<template v-for="key in ['hy2_instances', 'hy2_port_hopping']" :key="key"><span v-if="selectedServer.agent_config_components.statuses[key]">{{ key === 'hy2_instances' ? 'Hy2 实例' : 'Hy2 端口跳跃' }}：{{ ({ success: '已应用', failed: '应用失败', unsupported: '不支持', unknown: '未知' } as Record<string, string>)[selectedServer.agent_config_components.statuses[key] || ''] || '未知' }}；</span></template>
-                Realm：{{ selectedServer.agent_config_components.statuses.realm === 'success' ? '已应用' : '应用失败' }}。
-                <span v-if="selectedServer.agent_config_components.statuses.firewall_environment">
-                  防火墙环境：{{ ({ supported: '支持', unsupported: '不支持', unknown: '未知', temporarily_unavailable: '暂时不可用' } as Record<string, string>)[selectedServer.agent_config_components.statuses.firewall_environment] }}。
-                </span>
-              </p>
-              <n-alert v-if="chinaInboundState?.key === 'unsupported_enabled'" type="warning" class="form-alert">
-                {{ chinaInboundState.detail }}
-              </n-alert>
-              <n-alert v-else-if="chinaInboundState?.key === 'failed'" type="warning" class="form-alert">
-                <strong>配置应用失败</strong>
-                <p>{{ chinaInboundState.detail }}</p>
-                <n-button v-if="selectedServer.agent_config_sync_error" size="tiny" text @click="serverErrorDetail = selectedServer.agent_config_sync_error">查看报错</n-button>
-              </n-alert>
-              <small class="secondary-text">
-                仅限制中国大陆 IP 访问 VPS Panel 管理的 Proxy 和 Relay 入站端口。支持 IPv4 和 IPv6。数据来源：APNIC。SSH 和其他服务不受影响。
-                检测和规则仅覆盖 Agent 当前网络命名空间，不能保证宿主机或上游 NAT 已过滤流量。
-              </small>
-              <ChinaInboundWhitelist v-if="state?.user?.role === 'admin'" :server="selectedServer" :readonly="serverReadOnly" @saved="chinaWhitelistSaved" />
+                <p class="inbound-policy-hint">
+                  <template v-if="chinaInboundState && chinaInboundState.key !== 'failed' && chinaInboundState.key !== 'unsupported_enabled'">{{ chinaInboundState.detail }} </template>仅限制中国大陆 IP 访问受管 Proxy / Relay 端口（APNIC，支持 IPv4 和 IPv6），SSH 和其他服务不受影响。
+                </p>
+                <n-alert v-if="chinaInboundState?.key === 'unsupported_enabled'" type="warning" class="form-alert">
+                  {{ chinaInboundState.detail }}
+                </n-alert>
+                <n-alert v-else-if="chinaInboundState?.key === 'failed'" type="warning" class="form-alert">
+                  <strong>配置应用失败</strong>
+                  <p>{{ chinaInboundState.detail }}</p>
+                  <n-button v-if="selectedServer.agent_config_sync_error" size="small" type="error" secondary @click="serverErrorDetail = selectedServer.agent_config_sync_error">查看报错</n-button>
+                </n-alert>
+                <ChinaInboundWhitelist v-if="state?.user?.role === 'admin'" :server="selectedServer" :readonly="serverReadOnly" @saved="chinaWhitelistSaved" />
               </div>
             </section>
 
             <section class="server-detail-section server-detail-section--wide"><ServerTraffic :model="model" /></section>
-<div v-if="state?.user?.role === 'admin'" class="server-modal-actions">
-              <n-button
-                v-if="!selectedServer.archived_at"
-                type="error"
-                secondary
-                :disabled="submitting || !!selectedServer.decommission_status"
-                @click="archiveServer(selectedServer)"
-              >
-                {{ selectedServer.decommission_status ? '删除中' : '删除' }}
-              </n-button>
-              <n-button
-                v-if="!selectedServer.archived_at"
-                type="error"
-                text
-                :disabled="submitting"
-                @click="forceRemoveServer(selectedServer)"
-              >
-                强制从 Panel 移除
-              </n-button>
-              <n-button
-                v-if="!selectedServer.archived_at"
-                type="primary"
-                secondary
-                :loading="submitting"
-                :disabled="!!selectedServer.decommission_status"
-                @click="regenerateEnrollment(selectedServer)"
-              >
-                重新生成 Agent 安装令牌
-              </n-button>
-              <n-button
-                v-if="selectedServer.archived_at"
-                type="error"
-                secondary
-                :disabled="submitting"
-                @click="permanentlyDeleteServer(selectedServer)"
-              >
-                彻底删除
-              </n-button>
+
+            <div v-if="state?.user?.role === 'admin'" class="server-modal-actions">
+              <div class="server-modal-actions-group">
+                <n-button
+                  v-if="!selectedServer.archived_at"
+                  size="small"
+                  type="primary"
+                  secondary
+                  :loading="submitting"
+                  :disabled="!!selectedServer.decommission_status"
+                  @click="regenerateEnrollment(selectedServer)"
+                >
+                  重新生成 Agent 安装令牌
+                </n-button>
+              </div>
+              <div class="server-modal-actions-group">
+                <n-button
+                  v-if="!selectedServer.archived_at"
+                  size="small"
+                  type="error"
+                  secondary
+                  :disabled="submitting || !!selectedServer.decommission_status"
+                  @click="archiveServer(selectedServer)"
+                >
+                  {{ selectedServer.decommission_status ? '删除中' : '删除' }}
+                </n-button>
+                <n-button
+                  v-if="!selectedServer.archived_at"
+                  size="small"
+                  type="error"
+                  secondary
+                  :disabled="submitting"
+                  @click="forceRemoveServer(selectedServer)"
+                >
+                  强制从 Panel 移除
+                </n-button>
+                <n-button
+                  v-if="selectedServer.archived_at"
+                  size="small"
+                  type="error"
+                  secondary
+                  :disabled="submitting"
+                  @click="permanentlyDeleteServer(selectedServer)"
+                >
+                  彻底删除
+                </n-button>
+              </div>
             </div>
 
             <div v-if="createdServer" class="modal-enrollment">

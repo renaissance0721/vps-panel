@@ -422,7 +422,7 @@ func connectAgentWithOptions(ctx context.Context, configPath string, lite bool, 
 
 	reconnectDelay := initialReconnectDelay
 	for {
-		connected, authenticationRejected := connectAgentOnce(ctx, value, configSync, publicIPv4, publicIPv6, lite)
+		connected, authenticationRejected := connectAgentOnceWithMode(ctx, value, configSync, publicIPv4, publicIPv6, lite)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -463,7 +463,11 @@ func readAgentConfig(configPath string) (config, error) {
 	return value, nil
 }
 
-func connectAgentOnce(ctx context.Context, value config, configSync *configSynchronizer, publicIPv4, publicIPv6 *publicIPState, lite bool) (bool, bool) {
+func connectAgentOnce(ctx context.Context, value config, configSync *configSynchronizer, publicIPv4, publicIPv6 *publicIPState) (bool, bool) {
+	return connectAgentOnceWithMode(ctx, value, configSync, publicIPv4, publicIPv6, false)
+}
+
+func connectAgentOnceWithMode(ctx context.Context, value config, configSync *configSynchronizer, publicIPv4, publicIPv6 *publicIPState, lite bool) (bool, bool) {
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+value.AgentToken)
 	header.Set("X-VPS-Panel-Agent-Version", agentVersion)

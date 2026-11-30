@@ -284,8 +284,10 @@ install -d -m 0755 /opt/vps-panel/xray /opt/vps-panel/realm
 install -d -m 0700 /var/lib/vps-panel/agent
 install -d -m 0700 /etc/vps-panel/xray /etc/vps-panel/realm
 if [ "$agent_variant" != "lite" ]; then
-  install -d -m 0755 /opt/vps-panel/acme /opt/vps-panel/sing-box
-  install -d -m 0700 /var/lib/vps-panel/acme /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox
+  install -d -m 0755 /opt/vps-panel/acme
+  install -d -m 0700 /var/lib/vps-panel/acme
+  install -d -m 0755 /opt/vps-panel/sing-box
+  install -d -m 0700 /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox
   [ ! -L /etc ] && [ ! -L /etc/vps-panel ] && [ ! -L /etc/vps-panel/hy2 ] || fail "Hysteria2 configuration directory must not use symlinks"
   if [ ! -d /etc/vps-panel/hy2 ]; then
     install -d -m 0700 /etc/vps-panel/hy2

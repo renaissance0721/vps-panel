@@ -29,6 +29,7 @@ import {
   formatTime,
 } from '../format'
 import { moveRow, persistMove } from '../reorder'
+import { formatServerName, loadServerNamingTemplate, saveServerNamingTemplate } from '../serverNaming'
 import { adminFirst } from '../adminFirst'
 import {
   formatPercent,
@@ -129,6 +130,9 @@ export function useServers(state: Ref<AuthState | null>, users: Ref<AccessUser[]
   const diagnosticReport = ref<DiagnosticReport | null>(null)
   const diagnosticError = ref('')
   const createServerName = ref('')
+  const createServerVendor = ref('')
+  const createServerCountryCode = ref<string | null>(null)
+  const serverNamingTemplate = ref(loadServerNamingTemplate())
   const createServerBoundDomainIPv4 = ref('')
   const createServerBoundDomainIPv6 = ref('')
   const createServerVisibility = ref<ServerRecord['visibility']>('public')
@@ -298,9 +302,19 @@ export function useServers(state: Ref<AuthState | null>, users: Ref<AccessUser[]
     }
   }
 
+  function setServerNamingTemplate(template: string) {
+    serverNamingTemplate.value = saveServerNamingTemplate(template)
+  }
+
+  function applyGeneratedServerName() {
+    const generated = formatServerName(serverNamingTemplate.value, createServerCountryCode.value, createServerVendor.value)
+    if (generated) createServerName.value = generated
+  }
+
   async function createServerRecord() {
     if (submitting.value) return
     const name = createServerName.value.trim()
+      || formatServerName(serverNamingTemplate.value, createServerCountryCode.value, createServerVendor.value)
     if (!name || [...name].length > 100) {
       createServerFormError.value = '服务器名称不能为空且不能超过 100 个字符'
       return
@@ -341,10 +355,22 @@ export function useServers(state: Ref<AuthState | null>, users: Ref<AccessUser[]
     createServerFormError.value = ''
     submitting.value = true
     try {
+      const selectedCountry = createServerCountryCode.value
       createdServer.value = await api<CreatedServer>('/api/servers', {
         method: 'POST',
         body: JSON.stringify(payload),
       })
+      if (selectedCountry) {
+        try {
+          const updated = await api<{ server: ServerRecord }>(`/api/servers/${createdServer.value.server.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ country_override_code: selectedCountry }),
+          })
+          createdServer.value = { ...createdServer.value, server: updated.server }
+        } catch {
+          // Server is already created; keep going and let user adjust region in detail if needed.
+        }
+      }
       selectedServer.value = createdServer.value.server
       createServerModalOpen.value = false
       resetCreateServerForm()
@@ -368,6 +394,8 @@ export function useServers(state: Ref<AuthState | null>, users: Ref<AccessUser[]
   function resetCreateServerForm() {
     createServerFormError.value = ''
     createServerName.value = ''
+    createServerVendor.value = ''
+    createServerCountryCode.value = null
     createServerBoundDomainIPv4.value = ''
     createServerBoundDomainIPv6.value = ''
     createServerVisibility.value = 'public'
@@ -1182,6 +1210,11 @@ export function useServers(state: Ref<AuthState | null>, users: Ref<AccessUser[]
     diagnosticReport,
     diagnosticError,
     createServerName,
+    createServerVendor,
+    createServerCountryCode,
+    serverNamingTemplate,
+    setServerNamingTemplate,
+    applyGeneratedServerName,
     createServerBoundDomainIPv4,
     createServerBoundDomainIPv6,
     createServerVisibility,

@@ -445,11 +445,10 @@ function diagnosticCheckMeta(check: DiagnosticCheck) {
                 <strong>Agent 安装命令</strong>
                 <n-input
                   :value="createdServer.agent_installation_command"
-                  type="textarea"
                   readonly
-                  :autosize="{ minRows: 3 }"
                 />
                 <n-button
+                  size="small"
                   secondary
                   @click="copyAgentCommand(createdServer.agent_installation_command)"
                 >

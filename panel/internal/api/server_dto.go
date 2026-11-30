@@ -244,13 +244,13 @@ func (s *server) toCreatedServerResponse(
 	baseURL string,
 ) createdServerResponse {
 	command := fmt.Sprintf(
-		"curl -fsSL %s/install-agent.sh | sh -s -- \\\n  --server %s \\\n  --token %s",
+		"curl -fsSL %s/install-agent.sh | sh -s -- --server %s --token %s",
 		baseURL,
 		baseURL,
 		created.EnrollmentToken,
 	)
 	if version := releaseVersion(s.panelVersion); version != "" {
-		command += " \\\n  --version " + version
+		command += " --version " + version
 	}
 	return createdServerResponse{
 		Server:                   toServerResponse(created.Server, s.panelVersion),

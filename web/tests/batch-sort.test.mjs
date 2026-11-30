@@ -4,6 +4,7 @@ import { createServer } from 'vite'
 
 let loader
 let batchSort
+let serverNaming
 
 before(async () => {
   loader = await createServer({
@@ -13,6 +14,7 @@ before(async () => {
     logLevel: 'error',
   })
   batchSort = await loader.ssrLoadModule('/src/batchSort.ts')
+  serverNaming = await loader.ssrLoadModule('/src/serverNaming.ts')
 })
 
 after(async () => {
@@ -79,4 +81,11 @@ test('planReorderSteps 生成精确相邻上移步骤且已有序时返回空', 
     ;[simulated[idx - 1], simulated[idx]] = [simulated[idx], simulated[idx - 1]]
   }
   assert.deepEqual(simulated, target)
+})
+
+test('服务器一键命名支持自定义模板、冷门地区并自动清理缺省分隔符', () => {
+  assert.equal(serverNaming.formatServerName('{region} | {vendor}', 'JP', 'AWS'), '日本 | AWS')
+  assert.equal(serverNaming.formatServerName('[{code}] {region}-{vendor}', 'SC', 'RackNerd'), '[SC] 塞舌尔-RackNerd')
+  assert.equal(serverNaming.formatServerName('{region} | {vendor}', null, 'DMIT'), 'DMIT')
+  assert.equal(serverNaming.formatServerName('{region} | {vendor}', 'HK', ''), '香港')
 })

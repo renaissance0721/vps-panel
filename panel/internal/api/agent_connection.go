@@ -17,6 +17,11 @@ import (
 	serverstore "github.com/renaissance0721/vps-panel/panel/internal/server"
 )
 
+const (
+	agentWebSocketPingInterval = 25 * time.Second
+	agentWebSocketPingTimeout  = 10 * time.Second
+)
+
 func (s *server) agentWebSocket(w http.ResponseWriter, r *http.Request) {
 	agent, _, ok := s.authenticateAgentRequest(w, r)
 	if !ok {
@@ -65,6 +70,27 @@ func (s *server) agentWebSocket(w http.ResponseWriter, r *http.Request) {
 	if err := s.agents.NotifyProbeTasks(agent.ServerID, s.monitor); err != nil {
 		log.Printf("send initial probe tasks for server %d: %v", agent.ServerID, err)
 	}
+
+	pingCtx, cancelPing := context.WithCancel(r.Context())
+	defer cancelPing()
+	go func() {
+		ticker := time.NewTicker(agentWebSocketPingInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-pingCtx.Done():
+				return
+			case <-ticker.C:
+				callCtx, cancelCall := context.WithTimeout(pingCtx, agentWebSocketPingTimeout)
+				err := connection.Ping(callCtx)
+				cancelCall()
+				if err != nil {
+					_ = connection.CloseNow()
+					return
+				}
+			}
+		}
+	}()
 
 	for {
 		messageType, message, readErr := connection.Read(r.Context())

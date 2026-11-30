@@ -47,6 +47,7 @@ prepare_alpine_dependencies() {
 }
 
 prepare_nftables_dependency() {
+  [ "${agent_variant:-standard}" != "lite" ] || return 0
   if ! command -v nft >/dev/null 2>&1; then
     log "nftables is unavailable; install it before enabling the optional China inbound firewall."
   fi
@@ -226,9 +227,7 @@ case "$(uname -m)" in
   aarch64 | arm64) architecture="arm64" ;;
   *) fail "unsupported architecture: $(uname -m); only amd64 and arm64 are supported" ;;
 esac
-if [ "$agent_variant" != "lite" ]; then
-  prepare_nftables_dependency
-fi
+prepare_nftables_dependency
 
 temporary_dir=$(mktemp -d)
 trap on_exit 0

@@ -71,6 +71,7 @@ prepare_alpine_dependencies() {
 }
 
 prepare_nftables_dependency() {
+  [ "${agent_variant:-standard}" != "lite" ] || return 0
   if ! command -v nft >/dev/null 2>&1; then
     log "nftables is unavailable; install it before enabling the optional China inbound firewall."
   fi
@@ -255,9 +256,7 @@ for command_name in curl uname install mktemp chmod id mv; do
 done
 detect_init_system
 detect_architecture
-if [ "$agent_variant" != "lite" ]; then
-  prepare_nftables_dependency
-fi
+prepare_nftables_dependency
 
 temporary_dir=$(mktemp -d)
 trap cleanup 0

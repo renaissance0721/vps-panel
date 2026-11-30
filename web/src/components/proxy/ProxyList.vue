@@ -56,7 +56,6 @@ const {
   reorderProxy,
   proxyListProtocolFields,
   showProxy,
-  openEditProxy,
   toggleProxy,
   removeProxy,
 } = toRefs(props.model)
@@ -173,7 +172,6 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
             <td class="server-actions">
               <div class="server-action-buttons">
               <n-button size="small" secondary @click="showProxy(value.id)">查看</n-button>
-              <n-button size="small" secondary @click="openEditProxy(value)">编辑</n-button>
               <n-button size="small" secondary @click="toggleProxy(value)">{{ value.enabled ? '禁用' : '启用' }}</n-button>
               <n-button size="small" type="error" secondary @click="removeProxy(value)">删除</n-button>
               </div>

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import {
+  defineComponent,
+  h,
   toRefs,
 } from 'vue'
 import {
@@ -18,6 +20,7 @@ import RealityForm from './RealityForm.vue'
 import ShadowsocksForm from './ShadowsocksForm.vue'
 type ProtocolForms = InstanceType<typeof TLSForm>['$props']['model'] & InstanceType<typeof RealityForm>['$props']['model'] & InstanceType<typeof ShadowsocksForm>['$props']['model']
 const props = defineProps<{
+  inline?: boolean
   model: ProtocolForms & Pick<ProxiesViewState,
     | 'proxyFormOpen'
     | 'submitting'
@@ -115,11 +118,34 @@ const {
   proxyPortHoppingSupported,
   proxyCapabilityWarning,
 } = toRefs(props.model)
+const emit = defineEmits<{ cancel: [] }>()
+function cancelForm() {
+  if (props.inline) emit('cancel')
+  else proxyFormOpen.value = false
+}
+const ModalWrapper = defineComponent({
+  setup(_, { slots }) {
+    return () => props.inline
+      ? slots.default?.()
+      : h(NModal, {
+          show: proxyFormOpen.value,
+          'onUpdate:show': (value: boolean) => { proxyFormOpen.value = value },
+          maskClosable: !submitting.value,
+        }, {
+          default: () => h(NCard, {
+            class: 'proxy-form-card',
+            title: proxyFormMode.value === 'create' ? '新增代理节点' : '编辑代理节点',
+            bordered: false,
+            closable: true,
+            onClose: () => { proxyFormOpen.value = false },
+          }, { default: () => slots.default?.() }),
+        })
+  },
+})
 </script>
 
 <template>
-<n-modal v-model:show="proxyFormOpen" :mask-closable="!submitting">
-    <n-card class="proxy-form-card" :title="proxyFormMode === 'create' ? '新增代理节点' : '编辑代理节点'" :bordered="false" closable @close="proxyFormOpen = false">
+<ModalWrapper>
       <form class="proxy-form" @submit.prevent="saveProxy">
         <label><span>名称</span><n-input v-model:value="proxyName" maxlength="100" /></label>
         <label><span>节点用途</span><select v-model="proxyNodeRole" class="settings-input"><option value="direct">直连节点</option><option value="landing">落地节点</option></select></label>
@@ -203,8 +229,7 @@ const {
 			<p>客户端凭据由系统安全生成。</p>
 			<div v-if="proxyProtocol === 'vless'" class="switch-row"><span>允许 UDP/443 / QUIC</span><n-switch v-model:value="firstClientUDP443" /></div>
         </fieldset>
-        <div class="modal-actions"><n-button @click="proxyFormOpen = false">取消</n-button><n-button type="primary" attr-type="submit" :loading="submitting" :disabled="proxyKernelMigrationPending || (!proxyRoleOnlyUpdate && (proxyFormMode === 'create' || proxyEnabled || proxyKernelChange || proxyPortHoppingEnabled) && !!proxyCapabilityWarning)">保存</n-button></div>
+        <div class="modal-actions"><n-button size="small" secondary :disabled="submitting" @click="cancelForm">取消</n-button><n-button size="small" type="primary" attr-type="submit" :loading="submitting" :disabled="proxyKernelMigrationPending || (!proxyRoleOnlyUpdate && (proxyFormMode === 'create' || proxyEnabled || proxyKernelChange || proxyPortHoppingEnabled) && !!proxyCapabilityWarning)">保存</n-button></div>
       </form>
-    </n-card>
-  </n-modal>
+</ModalWrapper>
 </template>

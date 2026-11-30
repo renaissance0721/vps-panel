@@ -32,6 +32,7 @@ import type {
 
 export function useProxyForm(props: { servers: ServerOption[] }, selectedProxy: Ref<ProxyRecord | null>, error: Ref<string>, run: (action: () => Promise<void>) => Promise<void>, loadProxies: () => Promise<void>, showProxy: (id: number) => Promise<void>) {
   const proxyFormOpen = ref(false)
+  const proxyDetailEditing = ref(false)
   const proxyFormMode = ref<'create' | 'edit'>('create')
   const editingProxyID = ref<number | null>(null)
   const proxyName = ref('')
@@ -173,7 +174,7 @@ export function useProxyForm(props: { servers: ServerOption[] }, selectedProxy: 
 	  }
 	}
 
-  function openEditProxy(value: ProxyRecord) {
+  function populateEditProxy(value: ProxyRecord) {
     proxyFormMode.value = 'edit'
     editingProxyID.value = value.id
     proxyName.value = value.name
@@ -207,7 +208,20 @@ export function useProxyForm(props: { servers: ServerOption[] }, selectedProxy: 
     proxyPrivateKey.value = ''
     proxyRealityTarget.value = value.config.reality_target ?? ''
     originalRuntimeFields.value = runtimeFields.value
+  }
+
+  function openEditProxy(value: ProxyRecord) {
+    populateEditProxy(value)
     proxyFormOpen.value = true
+  }
+
+  function startProxyDetailEdit(value: ProxyRecord) {
+    populateEditProxy(value)
+    proxyDetailEditing.value = true
+  }
+
+  function cancelProxyDetailEdit() {
+    proxyDetailEditing.value = false
   }
 
   function resetProxyForm() {
@@ -360,6 +374,7 @@ export function useProxyForm(props: { servers: ServerOption[] }, selectedProxy: 
         value = response.proxy
       }
       proxyFormOpen.value = false
+      proxyDetailEditing.value = false
       await loadProxies()
       if (selectedProxy.value?.id === value.id || proxyFormMode.value === 'create') {
         await showProxy(value.id)
@@ -368,6 +383,7 @@ export function useProxyForm(props: { servers: ServerOption[] }, selectedProxy: 
   }
   return {
     proxyFormOpen,
+    proxyDetailEditing,
     proxyFormMode,
     editingProxyID,
     proxyName,
@@ -422,6 +438,8 @@ export function useProxyForm(props: { servers: ServerOption[] }, selectedProxy: 
 	 onProxyProtocolChange,
 	onProxyFamilyChange,
     openEditProxy,
+    startProxyDetailEdit,
+    cancelProxyDetailEdit,
     resetProxyForm,
     saveProxy,
   }

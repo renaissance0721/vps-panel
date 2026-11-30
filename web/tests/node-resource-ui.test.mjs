@@ -340,8 +340,10 @@ test('拼车托管中转只读，普通中转保留编辑启停删除入口', as
   assert.match(managed.html, /alice/)
   assert.match(managed.html, /请通过拼车中转入口修改或在拼车面板中删除/)
   assert.doesNotMatch(managed.html, />编辑<|>删除<|>禁用</)
+  const ordinaryRelay = { ...relay(2), created_at: '2026-10-20T00:00:00Z', updated_at: '2026-10-20T00:00:00Z' }
   const ordinary = await withState(Relays, state => {
-    state.relays.value = [relay(2)]; state.loading.value = false
+    state.relays.value = [ordinaryRelay]; state.loading.value = false
+    state.selectedRelay.value = ordinaryRelay; state.detailOpen.value = true
   }, { servers: [] })
   assert.match(ordinary.html, />编辑</)
   assert.match(ordinary.html, />禁用</)

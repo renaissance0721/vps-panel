@@ -158,6 +158,7 @@ const relayClientsLoading = ref(false)
 const relayShareError = ref('')
 const copiedRelayClientID = ref<number | null>(null)
 const qrOpen = ref(false)
+const detailEditing = ref(false)
 const qrURI = ref('')
 const qrTitle = ref('')
 const qrSubtitle = ref('')
@@ -435,7 +436,7 @@ function openCreate() {
   formOpen.value = true
 }
 
-function openEdit(value: RelayRecord) {
+function populateEditForm(value: RelayRecord) {
   error.value = ''
   formMode.value = 'edit'
   editingID.value = value.id
@@ -456,7 +457,21 @@ function openEdit(value: RelayRecord) {
   targetHost.value = value.target_type === 'manual' ? (value.target_host ?? '') : ''
   targetPort.value = value.target_type === 'manual' ? (value.target_port ?? 443) : 443
   enabled.value = value.enabled
+}
+
+function openEdit(value: RelayRecord) {
+  populateEditForm(value)
   formOpen.value = true
+}
+
+function startDetailEdit(value: RelayRecord) {
+  populateEditForm(value)
+  detailEditing.value = true
+}
+
+function cancelDetailEdit() {
+  if (submitting.value) return
+  detailEditing.value = false
 }
 
 async function saveRelay() {
@@ -509,6 +524,7 @@ async function saveRelay() {
       body: JSON.stringify(payload),
     })
     formOpen.value = false
+    detailEditing.value = false
     await loadRelays()
     if (selectedRelay.value?.id === response.relay.id) {
       selectedRelay.value = response.relay
@@ -577,6 +593,7 @@ async function showRelay(id: number) {
   await run(async () => {
     const response = await api<{ relay: RelayRecord }>(`/api/relays/${id}`)
     selectedRelay.value = response.relay
+    detailEditing.value = false
     detailOpen.value = true
     await loadRelayClientShares(response.relay)
   })
@@ -734,7 +751,6 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
             <td class="server-actions">
               <div class="server-action-buttons">
               <n-button size="small" secondary @click="showRelay(value.id)">查看</n-button>
-              <n-button v-if="!value.owner_username && !value.subscription_published" size="small" secondary @click="openEdit(value)">编辑</n-button>
               <n-button v-if="!value.owner_username && !value.subscription_published" size="small" secondary :disabled="!value.enabled && !serverSupportsRealm(value.server_id)" :title="!value.enabled && !serverSupportsRealm(value.server_id) ? '当前 Agent 不支持 Realm 中转' : undefined" @click="toggleRelay(value)">{{ value.enabled ? '禁用' : '启用' }}</n-button>
               <n-button v-if="!value.owner_username && !value.subscription_published" size="small" type="error" secondary @click="removeRelay(value)">删除</n-button>
               </div>
@@ -828,57 +844,150 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
     </n-card>
   </n-modal>
 
-  <n-modal v-if="selectedRelay" v-model:show="detailOpen">
-    <n-card class="relay-detail-card" title="中转详情" :bordered="false" closable @close="detailOpen = false">
-      <dl class="server-details">
-        <div><dt>名称</dt><dd>{{ selectedRelay.name }}</dd></div><div><dt>服务器</dt><dd>{{ selectedRelay.server_name }}</dd></div>
-        <div v-if="selectedRelay.subscription_published"><dt>归属</dt><dd><n-tag type="warning" size="small">订阅发布</n-tag> 请从订阅管理中操作</dd></div><div v-else-if="selectedRelay.owner_username"><dt>归属</dt><dd><n-tag type="info" size="small">用户中转</n-tag> {{ selectedRelay.owner_username }} · 请通过拼车中转入口修改或在拼车面板中删除</dd></div><div v-if="selectedRelay.source_proxy_name"><dt>来源节点</dt><dd>{{ selectedRelay.server_name }} · {{ selectedRelay.source_proxy_name }}</dd></div>
-        <div><dt>入口模式</dt><dd>{{ selectedRelay.entry_host_mode === 'auto' ? '自动检测' : '手动输入' }}</dd></div><div><dt>客户端入口</dt><dd>{{ relayEndpointLabel(selectedRelay.entry_address, selectedRelay.listen_port) }}</dd></div>
-        <div><dt>监听地址</dt><dd>{{ relayEndpointLabel(selectedRelay.listen_address, selectedRelay.listen_port) }}</dd></div><div><dt>目标类型</dt><dd>{{ selectedRelay.target_type === 'proxy' ? 'Panel Proxy' : selectedRelay.target_type === 'landing' ? '外部节点' : '手动地址' }}</dd></div>
-        <div><dt>目标</dt><dd>{{ selectedRelay.owner_username && selectedRelay.target_type === 'manual' ? '自定义落地' : relayTargetLabel(selectedRelay) }}</dd></div><div><dt>Network</dt><dd>{{ relayNetworkLabel(selectedRelay.network) }}</dd></div>
-        <div v-if="selectedRelay.target_type === 'landing'"><dt>外部节点</dt><dd>{{ selectedRelay.target_landing_name }}</dd></div><div v-if="selectedRelay.target_type === 'landing'"><dt>协议</dt><dd>{{ selectedRelay.target_landing_protocol === 'vless' ? 'VLESS' : 'Shadowsocks' }}</dd></div>
-        <div v-if="selectedRelay.target_type === 'landing'"><dt>可见性</dt><dd>{{ selectedRelay.target_landing_visibility === 'public' ? '公开' : '私有' }}</dd></div>
-        <div><dt>配置状态</dt><dd>{{ selectedRelay.enabled ? '启用' : '禁用' }}</dd></div>
-        <div><dt>当前可用情况</dt><dd title="当前连接与地址信息，不代表连通性探测结果">{{ relayAvailability(selectedRelay) }}</dd></div><div><dt>创建时间</dt><dd>{{ formatTime(selectedRelay.created_at) }}</dd></div>
-        <div><dt>更新时间</dt><dd>{{ formatTime(selectedRelay.updated_at) }}</dd></div>
-      </dl>
-      <template v-if="!selectedRelay.subscription_published">
-        <h3>{{ selectedRelay.target_type === 'landing' ? '外部节点中转链接' : '目标客户端' }}</h3>
-        <ErrorDialog v-model:message="relayShareError" />
-        <n-alert v-if="selectedRelay.target_type === 'manual'" type="info">手动目标不支持自动生成客户端节点链接</n-alert>
-        <n-alert v-else-if="selectedRelay.target_type === 'proxy' && selectedRelay.target_client_id === null" type="info">尚未选择目标客户端，请编辑中转后选择</n-alert>
-        <n-alert v-else-if="!selectedRelay.entry_address" type="warning">入口地址不可用，请填写手动入口地址或等待源服务器上报对应公网地址</n-alert>
-        <n-alert v-else-if="!selectedRelay.target_address_ready" type="warning">{{ selectedRelay.target_unavailable_reason || '中转目标不可用' }}。配置开关保持不变，目标恢复后会重新生成中转配置。</n-alert>
-        <div v-else-if="relayClientsLoading" class="loading-row"><n-spin size="small" /><span>正在加载客户端节点…</span></div>
-        <div v-else-if="selectedRelay.target_type === 'landing' && relayLandingShare" class="relay-client-list">
-          <div class="relay-client-share">
-            <div class="relay-client-heading">
-              <strong>{{ relayLandingShare.landing.name }}</strong>
-              <span>{{ landingProtocolLabel(relayLandingShare.landing.protocol) }}</span>
-              <n-tag :type="relayLandingShare.network_compatible ? 'success' : 'error'" size="small">{{ relayLandingShare.network_compatible ? '可用' : 'Network 不兼容' }}</n-tag>
-            </div>
-            <n-alert v-if="relayLandingShare.network_notice" :type="relayLandingShare.network_compatible ? 'warning' : 'error'">{{ relayLandingShare.network_notice }}</n-alert>
-            <strong>中转 URI</strong>
-            <n-input :value="relayLandingShare.uri" type="textarea" readonly :autosize="{ minRows: 3 }" />
-            <div class="modal-actions"><n-button secondary :disabled="!relayLandingShare.network_compatible" @click="showLandingQRCode">二维码</n-button><n-button type="primary" :disabled="!relayLandingShare.network_compatible" @click="copyLandingURI">{{ copiedRelayClientID === 0 ? '链接已复制' : '复制链接' }}</n-button></div>
-          </div>
-        </div>
-        <n-empty v-else-if="relayClients.length === 0" description="目标客户端不可用" />
-        <div v-else class="relay-client-list">
-          <div v-for="client in relayClients" :key="client.client.id" class="relay-client-share">
-            <div class="relay-client-heading">
-              <strong>{{ client.client.name }}</strong>
-              <span>{{ client.protocol === 'vless' ? 'VLESS' : client.protocol === 'hysteria2' ? 'Hysteria2' : 'Shadowsocks 2022' }}</span>
-              <n-tag :type="relayClientStatusTagType(client)" size="small">{{ relayClientStatusLabel(client) }}</n-tag>
-            </div>
-            <n-alert v-if="client.network_notice" :type="client.network_compatible ? 'warning' : 'error'">{{ client.network_notice }}</n-alert>
-            <strong>中转 URI</strong>
-            <n-input :value="client.uri" type="textarea" readonly :autosize="{ minRows: 3 }" />
-            <div class="modal-actions"><n-button secondary :disabled="!client.network_compatible" @click="showRelayQRCode(client)">二维码</n-button><n-button type="primary" :disabled="!client.network_compatible" @click="copyRelayClientURI(client)">{{ copiedRelayClientID === client.client.id ? '链接已复制' : '复制链接' }}</n-button></div>
-          </div>
-        </div>
+  <n-modal v-if="selectedRelay" v-model:show="detailOpen" :mask-closable="!detailEditing || !submitting" @after-leave="detailEditing = false">
+    <n-card class="relay-detail-card" :title="detailEditing ? '编辑中转' : '中转详情'" :bordered="false" closable @close="detailOpen = false">
+      <template #header-extra>
+        <template v-if="!detailEditing">
+          <n-button v-if="!selectedRelay.owner_username && !selectedRelay.subscription_published" size="small" secondary @click="startDetailEdit(selectedRelay)">编辑</n-button>
+        </template>
       </template>
-      <div class="modal-actions"><n-button v-if="!selectedRelay.owner_username && !selectedRelay.subscription_published" secondary @click="openEdit(selectedRelay)">编辑</n-button><n-button @click="detailOpen = false">关闭</n-button></div>
+      <form v-if="detailEditing" class="relay-form" @submit.prevent="saveRelay">
+        <label><span>名称</span><n-input v-model:value="name" maxlength="100" /></label>
+        <label>
+          <span>源服务器</span>
+          <select v-model.number="serverID" class="settings-input" disabled @change="onSourceServerChange">
+            <option v-for="server in props.servers" :key="server.id" :value="server.id" :disabled="!serverSupportsRealm(server.id)">{{ server.name }}</option>
+          </select>
+        </label>
+        <label>
+          <span>监听地址族</span>
+          <select v-model="listenFamily" class="settings-input" @change="onListenFamilyChange">
+            <option value="ipv4">IPv4</option><option value="ipv6" :disabled="!selectedServerSupportsIPv6Listener">IPv6</option>
+          </select>
+        </label>
+        <n-alert v-if="listenFamily === 'ipv6'" :type="selectedServerIPv6State === 'none' ? 'warning' : 'info'">{{ selectedServerIPv6Status }}</n-alert>
+        <p>实际监听地址：{{ selectedListenAddress() }}</p>
+        <label><span>监听端口</span><input v-model.number="listenPort" class="settings-input" type="number" min="1" max="65535" /></label>
+        <label>
+          <span>客户端入口</span>
+          <select v-model="entryHostMode" class="settings-input">
+            <option v-if="selectedServerBoundDomain" value="bound">已绑定域名：{{ selectedServerBoundDomain }}</option>
+            <option value="auto" :disabled="listenFamily === 'ipv6' && !selectedServerHasAutoPublicIPv6">自动检测公网 {{ listenFamily === 'ipv6' ? 'IPv6' : 'IPv4' }}</option><option value="manual">手动填写</option>
+          </select>
+        </label>
+        <n-alert v-if="listenFamily === 'ipv6' && !selectedServerHasAutoPublicIPv6" type="warning">无法自动检测公网 IPv6，请使用绑定域名或手动填写。</n-alert>
+        <label v-if="entryHostMode === 'manual'"><span>入口 IP / 域名</span><n-input v-model:value="entryHost" placeholder="例如：1.2.3.4、2001:db8::1 或 relay.example.com" /></label>
+        <p v-else-if="entryHostMode === 'bound'">使用源服务器绑定域名：{{ selectedServerBoundDomain }}</p>
+        <p v-else>自动使用源服务器公网 {{ listenFamily === 'ipv6' ? 'IPv6' : 'IPv4' }}。当前地址：{{ selectedServerPublicAddress || '未检测到' }}</p>
+        <label>
+          <span>Network</span>
+          <select v-model="network" class="settings-input"><option value="tcp">TCP</option><option value="udp">UDP</option><option value="tcp,udp">TCP + UDP</option></select>
+        </label>
+        <label>
+          <span>目标类型</span>
+          <select v-model="targetType" class="settings-input" @change="onTargetTypeChange"><option value="proxy">Panel Proxy</option><option value="landing">外部节点</option><option value="manual">手动地址</option></select>
+        </label>
+        <label v-if="targetType === 'proxy'">
+          <span>目标 Proxy</span>
+          <select v-model.number="targetProxyID" class="settings-input" @change="onTargetProxyChange">
+            <option v-for="proxy in proxies" :key="proxy.id" :value="proxy.id">
+              {{ proxy.name }} · {{ proxy.server_name }} · {{ proxy.entry_address || '入口未检测' }}:{{ proxy.listen_port }} · {{ proxy.protocol === 'vless' ? 'VLESS' : proxy.protocol === 'hysteria2' ? 'Hysteria2' : 'Shadowsocks' }}
+            </option>
+          </select>
+        </label>
+        <template v-if="targetType === 'proxy'">
+          <label>
+            <span>目标客户端</span>
+            <select v-model.number="targetClientID" class="settings-input" :disabled="targetClientsLoading || targetClients.length === 0">
+              <option :value="null">请选择目标客户端</option>
+              <option v-for="client in targetClients" :key="client.id" :value="client.id">{{ client.name }} · {{ clientStatusLabel(client.status) }}</option>
+            </select>
+          </label>
+          <ErrorDialog v-model:message="targetClientsError" />
+          <p v-if="targetClientsLoading">正在加载目标客户端…</p>
+          <n-alert v-else-if="targetClientsLoaded && targetProxyID !== null && targetClients.length === 0" type="warning">该 Proxy 暂无客户端，请先在代理节点中创建客户端</n-alert>
+          <p v-else-if="targetClientsLoaded">中转分享链接使用所选客户端的现有凭据；Relay 转发仍允许目标 Proxy 的其他有效凭据连接。</p>
+        </template>
+        <template v-else-if="targetType === 'landing'">
+          <label>
+            <span>目标外部节点</span>
+            <select v-model.number="targetLandingID" class="settings-input" @change="onTargetLandingChange">
+              <option v-for="landing in landings" :key="landing.id" :value="landing.id">
+                {{ landing.name }} · {{ landingProtocolLabel(landing.protocol) }} · {{ relayEndpointLabel(landing.host, landing.port) }} · {{ landing.visibility === 'public' ? '公开' : '私有' }}
+              </option>
+            </select>
+          </label>
+          <n-alert v-if="landings.length === 0" type="warning">暂无可用外部节点，请先前往“代理节点 → 外部节点”导入。</n-alert>
+          <p v-else>{{ landings.find((value) => value.id === targetLandingID)?.protocol === 'vless' ? 'VLESS 建议使用 TCP' : 'Shadowsocks 建议使用 TCP + UDP' }}</p>
+        </template>
+        <template v-else>
+          <label><span>目标 Host / IP</span><n-input v-model:value="targetHost" placeholder="例如：node.example.com 或 2001:db8::1" /></label>
+          <label><span>目标端口</span><input v-model.number="targetPort" class="settings-input" type="number" min="1" max="65535" /></label>
+        </template>
+        <n-alert v-if="relayCapabilityWarning" type="warning">{{ relayCapabilityWarning }}</n-alert>
+        <div class="switch-row"><span>启用中转</span><n-switch v-model:value="enabled" /></div>
+        <div class="modal-actions">
+          <n-button size="small" secondary :disabled="submitting" @click="cancelDetailEdit">取消</n-button>
+          <n-button size="small" type="primary" attr-type="submit" :loading="submitting" :disabled="(enabled && !selectedServerSupportsRealm) || (targetType === 'proxy' && (targetClientID === null || targetClientsLoading || !!targetClientsError)) || (targetType === 'landing' && targetLandingID === null)">保存</n-button>
+        </div>
+      </form>
+      <template v-else>
+        <section class="server-detail-section server-detail-section--wide">
+          <dl class="server-details server-details--two-col">
+            <div><dt>名称</dt><dd>{{ selectedRelay.name }}</dd></div><div><dt>服务器</dt><dd>{{ selectedRelay.server_name }}</dd></div>
+            <div v-if="selectedRelay.subscription_published"><dt>归属</dt><dd><n-tag type="warning" size="small">订阅发布</n-tag> 请从订阅管理中操作</dd></div><div v-else-if="selectedRelay.owner_username"><dt>归属</dt><dd><n-tag type="info" size="small">用户中转</n-tag> {{ selectedRelay.owner_username }} · 请通过拼车中转入口修改或在拼车面板中删除</dd></div><div v-if="selectedRelay.source_proxy_name"><dt>来源节点</dt><dd>{{ selectedRelay.server_name }} · {{ selectedRelay.source_proxy_name }}</dd></div>
+            <div><dt>入口模式</dt><dd>{{ selectedRelay.entry_host_mode === 'auto' ? '自动检测' : '手动输入' }}</dd></div><div><dt>客户端入口</dt><dd>{{ relayEndpointLabel(selectedRelay.entry_address, selectedRelay.listen_port) }}</dd></div>
+            <div><dt>监听地址</dt><dd>{{ relayEndpointLabel(selectedRelay.listen_address, selectedRelay.listen_port) }}</dd></div><div><dt>目标类型</dt><dd>{{ selectedRelay.target_type === 'proxy' ? 'Panel Proxy' : selectedRelay.target_type === 'landing' ? '外部节点' : '手动地址' }}</dd></div>
+            <div><dt>目标</dt><dd>{{ selectedRelay.owner_username && selectedRelay.target_type === 'manual' ? '自定义落地' : relayTargetLabel(selectedRelay) }}</dd></div><div><dt>Network</dt><dd>{{ relayNetworkLabel(selectedRelay.network) }}</dd></div>
+            <div v-if="selectedRelay.target_type === 'landing'"><dt>外部节点</dt><dd>{{ selectedRelay.target_landing_name }}</dd></div><div v-if="selectedRelay.target_type === 'landing'"><dt>协议</dt><dd>{{ selectedRelay.target_landing_protocol === 'vless' ? 'VLESS' : selectedRelay.target_landing_protocol === 'hysteria2' ? 'Hysteria2' : 'Shadowsocks' }}</dd></div>
+            <div v-if="selectedRelay.target_type === 'landing'"><dt>可见性</dt><dd>{{ selectedRelay.target_landing_visibility === 'public' ? '公开' : '私有' }}</dd></div>
+            <div><dt>配置状态</dt><dd>{{ selectedRelay.enabled ? '启用' : '禁用' }}</dd></div>
+            <div><dt>当前可用情况</dt><dd title="当前连接与地址信息，不代表连通性探测结果">{{ relayAvailability(selectedRelay) }}</dd></div><div><dt>创建时间</dt><dd>{{ formatTime(selectedRelay.created_at) }}</dd></div>
+            <div><dt>更新时间</dt><dd>{{ formatTime(selectedRelay.updated_at) }}</dd></div>
+          </dl>
+        </section>
+        <template v-if="!selectedRelay.subscription_published">
+        <section class="server-detail-section server-detail-section--wide">
+          <div class="section-heading server-section-header">
+            <h3 class="system-info-title">{{ selectedRelay.target_type === 'landing' ? '外部节点中转链接' : '目标客户端' }}</h3>
+          </div>
+          <ErrorDialog v-model:message="relayShareError" />
+          <n-alert v-if="selectedRelay.target_type === 'manual'" type="info">手动目标不支持自动生成客户端节点链接</n-alert>
+          <n-alert v-else-if="selectedRelay.target_type === 'proxy' && selectedRelay.target_client_id === null" type="info">尚未选择目标客户端，请编辑中转后选择</n-alert>
+          <n-alert v-else-if="!selectedRelay.entry_address" type="warning">入口地址不可用，请填写手动入口地址或等待源服务器上报对应公网地址</n-alert>
+          <n-alert v-else-if="!selectedRelay.target_address_ready" type="warning">{{ selectedRelay.target_unavailable_reason || '中转目标不可用' }}。配置开关保持不变，目标恢复后会重新生成中转配置。</n-alert>
+          <div v-else-if="relayClientsLoading" class="loading-row"><n-spin size="small" /><span>正在加载客户端节点…</span></div>
+          <div v-else-if="selectedRelay.target_type === 'landing' && relayLandingShare" class="relay-client-list">
+            <div class="relay-client-share">
+              <div class="relay-client-heading">
+                <strong>{{ relayLandingShare.landing.name }}</strong>
+                <span>{{ landingProtocolLabel(relayLandingShare.landing.protocol) }}</span>
+                <n-tag :type="relayLandingShare.network_compatible ? 'success' : 'error'" size="small">{{ relayLandingShare.network_compatible ? '可用' : 'Network 不兼容' }}</n-tag>
+              </div>
+              <n-alert v-if="relayLandingShare.network_notice" :type="relayLandingShare.network_compatible ? 'warning' : 'error'">{{ relayLandingShare.network_notice }}</n-alert>
+              <strong>中转 URI</strong>
+              <n-input :value="relayLandingShare.uri" type="textarea" readonly :autosize="{ minRows: 3 }" />
+              <div class="modal-actions"><n-button size="small" secondary :disabled="!relayLandingShare.network_compatible" @click="showLandingQRCode">二维码</n-button><n-button size="small" type="primary" :disabled="!relayLandingShare.network_compatible" @click="copyLandingURI">{{ copiedRelayClientID === 0 ? '链接已复制' : '复制链接' }}</n-button></div>
+            </div>
+          </div>
+          <n-empty v-else-if="relayClients.length === 0" description="目标客户端不可用" />
+          <div v-else class="relay-client-list">
+            <div v-for="client in relayClients" :key="client.client.id" class="relay-client-share">
+              <div class="relay-client-heading">
+                <strong>{{ client.client.name }}</strong>
+                <span>{{ client.protocol === 'vless' ? 'VLESS' : client.protocol === 'hysteria2' ? 'Hysteria2' : 'Shadowsocks 2022' }}</span>
+                <n-tag :type="relayClientStatusTagType(client)" size="small">{{ relayClientStatusLabel(client) }}</n-tag>
+              </div>
+              <n-alert v-if="client.network_notice" :type="client.network_compatible ? 'warning' : 'error'">{{ client.network_notice }}</n-alert>
+              <strong>中转 URI</strong>
+              <n-input :value="client.uri" type="textarea" readonly :autosize="{ minRows: 3 }" />
+              <div class="modal-actions"><n-button size="small" secondary :disabled="!client.network_compatible" @click="showRelayQRCode(client)">二维码</n-button><n-button size="small" type="primary" :disabled="!client.network_compatible" @click="copyRelayClientURI(client)">{{ copiedRelayClientID === client.client.id ? '链接已复制' : '复制链接' }}</n-button></div>
+            </div>
+          </div>
+        </section>
+        </template>
+        <div class="modal-actions"><n-button size="small" secondary @click="detailOpen = false">关闭</n-button></div>
+      </template>
     </n-card>
   </n-modal>
   <QRCodeModal :show="qrOpen" :uri="qrURI" :title="qrTitle" :subtitle="qrSubtitle" @update:show="setQRCodeOpen" />

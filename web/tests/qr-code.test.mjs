@@ -318,7 +318,7 @@ test('外部节点按需加载原始 URI，可复制并按协议生成二维码�
     model.landings.value = [owner, shared]
   })
   assert.equal([...rendered.html.matchAll(/>查看<\/button>/g)].length, 2)
-  assert.equal([...rendered.html.matchAll(/>编辑<\/button>/g)].length, 1)
+  assert.equal([...rendered.html.matchAll(/>编辑<\/button>/g)].length, 0)
   assert.equal([...rendered.html.matchAll(/>删除<\/button>/g)].length, 1)
   assert.match(rendered.html, /公开节点 · 仅所有者可编辑/)
 

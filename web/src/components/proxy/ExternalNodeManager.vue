@@ -48,6 +48,8 @@ const qrTitle = ref('')
 const qrSubtitle = ref('')
 let copiedResetTimer: ReturnType<typeof setTimeout> | null = null
 let detailRequest = 0
+const detailEditing = ref(false)
+const selectedLanding = ref<LandingRecord | null>(null)
 
 function resetForm() {
   editingID.value = null
@@ -63,14 +65,30 @@ function openCreate() {
   formOpen.value = true
 }
 
-function openEdit(value: LandingRecord) {
+function populateEditForm(value: LandingRecord) {
   editingID.value = value.id
   name.value = value.name
   visibility.value = value.visibility
   nodeRole.value = value.node_role
   uri.value = ''
   error.value = ''
+}
+
+function openEdit(value: LandingRecord) {
+  populateEditForm(value)
   formOpen.value = true
+}
+
+function startDetailEdit(value: LandingRecord) {
+  populateEditForm(value)
+  detailEditing.value = true
+}
+
+function cancelDetailEdit() {
+  if (submitting.value) return
+  detailEditing.value = false
+  resetForm()
+  error.value = ''
 }
 
 function closeForm() {
@@ -101,12 +119,15 @@ function setQRCodeOpen(show: boolean) {
 }
 
 function setDetailOpen(show: boolean) {
+  if (!show && detailEditing.value && submitting.value) return
   detailOpen.value = show
   if (!show) {
     detailRequest++
     detailLoading.value = false
+    detailEditing.value = false
     detailError.value = ''
     selectedShare.value = null
+    selectedLanding.value = null
     clearCopiedState()
     setQRCodeOpen(false)
   }
@@ -116,7 +137,9 @@ async function showExternalNode(value: LandingRecord) {
   const request = ++detailRequest
   setQRCodeOpen(false)
   clearCopiedState()
+  selectedLanding.value = value
   selectedShare.value = null
+  detailEditing.value = false
   detailError.value = ''
   detailLoading.value = true
   detailOpen.value = true
@@ -157,21 +180,28 @@ function showExternalNodeQRCode() {
 async function saveExternalNode() {
   submitting.value = true
   error.value = ''
+  const wasDetailEditing = detailEditing.value
+  const savedID = editingID.value
   try {
-    const creating = editingID.value === null
+    const creating = savedID === null
     const payload = {
       name: name.value,
       visibility: visibility.value,
       node_role: nodeRole.value,
       ...((creating || uri.value.trim()) ? { uri: uri.value } : {}),
     }
-    await api(creating ? '/api/landings' : `/api/landings/${editingID.value}`, {
+    await api(creating ? '/api/landings' : `/api/landings/${savedID}`, {
       method: creating ? 'POST' : 'PATCH',
       body: JSON.stringify(payload),
     })
     formOpen.value = false
+    detailEditing.value = false
     resetForm()
     await loadExternalNodes()
+    if (wasDetailEditing && savedID !== null) {
+      const updated = landings.value.find((item) => item.id === savedID)
+      if (updated) await showExternalNode(updated)
+    }
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : '保存外部节点失败'
   } finally {
@@ -284,10 +314,7 @@ onUnmounted(() => {
             <td class="server-actions">
               <div class="server-action-buttons">
               <n-button size="small" secondary @click="showExternalNode(value)">查看</n-button>
-              <template v-if="value.owned_by_me">
-                <n-button size="small" secondary @click="openEdit(value)">编辑</n-button>
-                <n-button size="small" type="error" secondary @click="removeExternalNode(value)">删除</n-button>
-              </template>
+              <n-button v-if="value.owned_by_me" size="small" type="error" secondary @click="removeExternalNode(value)">删除</n-button>
               </div>
             </td>
           </tr>
@@ -324,26 +351,62 @@ onUnmounted(() => {
     </n-card>
   </n-modal>
 
-  <n-modal :show="detailOpen" :mask-closable="!detailLoading" @update:show="setDetailOpen">
-    <n-card class="external-node-detail-card" title="外部节点详情" :bordered="false" closable @close="setDetailOpen(false)">
-      <div v-if="detailLoading" class="loading-row"><n-spin size="small" /><span>正在加载外部节点链接…</span></div>
-      <template v-if="selectedShare">
-        <dl class="server-details">
-          <div><dt>名称</dt><dd>{{ selectedShare.landing.name }}</dd></div>
-          <div><dt>节点用途</dt><dd>{{ nodeRoleLabel(selectedShare.landing.node_role) }}</dd></div>
-          <div><dt>协议</dt><dd>{{ landingProtocolLabel(selectedShare.landing.protocol) }}</dd></div>
-          <div><dt>地址</dt><dd>{{ relayEndpointLabel(selectedShare.landing.host, selectedShare.landing.port) }}</dd></div>
-          <div><dt>可见性</dt><dd>{{ landingVisibilityLabel(selectedShare.landing.visibility) }}</dd></div>
-        </dl>
-        <h3>节点链接</h3>
-        <n-input :value="selectedShare.uri" type="textarea" readonly :autosize="{ minRows: 3 }" />
-        <div class="modal-actions">
-          <n-button secondary @click="showExternalNodeQRCode">二维码</n-button>
-          <n-button type="primary" @click="copyExternalNodeURI">{{ copiedShareURI ? '链接已复制' : '复制节点链接' }}</n-button>
-          <n-button @click="setDetailOpen(false)">关闭</n-button>
-        </div>
+  <n-modal :show="detailOpen" :mask-closable="!detailLoading && (!detailEditing || !submitting)" @update:show="setDetailOpen">
+    <n-card class="external-node-detail-card" :title="detailEditing ? '编辑外部节点' : '外部节点详情'" :bordered="false" closable @close="setDetailOpen(false)">
+      <template #header-extra>
+        <n-button v-if="!detailEditing && (selectedShare?.landing.owned_by_me || selectedLanding?.owned_by_me)" size="small" secondary @click="startDetailEdit(selectedShare?.landing ?? selectedLanding!)">编辑</n-button>
       </template>
-      <div v-else-if="!detailLoading" class="modal-actions"><n-button @click="setDetailOpen(false)">关闭</n-button></div>
+      <form v-if="detailEditing" class="relay-form" @submit.prevent="saveExternalNode">
+        <label>
+          <span>替换节点链接（可选）</span>
+          <n-input v-model:value="uri" type="textarea" :autosize="{ minRows: 3 }" placeholder="留空保持当前节点链接不变" />
+        </label>
+        <label><span>名称</span><n-input v-model:value="name" maxlength="100" placeholder="可留空，将从链接名称自动读取" /></label>
+        <label>
+          <span>节点用途</span>
+          <select v-model="nodeRole" class="settings-input"><option value="direct">直连节点</option><option value="landing">落地节点</option></select>
+        </label>
+        <label>
+          <span>可见性</span>
+          <select v-model="visibility" class="settings-input">
+            <option value="private">私有（仅自己可见和使用）</option>
+            <option value="public">公开（其他 Panel 用户可看到并作为中转目标使用）</option>
+          </select>
+        </label>
+        <n-alert v-if="visibility === 'public'" type="warning">公开外部节点后，其他 Panel 用户可以查看、复制完整节点链接并生成二维码，支持的节点还可以作为中转目标；SOCKS5 不支持服务端中转。公开即意味着其他登录用户能够获得完整连接凭据。</n-alert>
+        <div class="modal-actions">
+          <n-button size="small" secondary attr-type="button" :disabled="submitting" @click="cancelDetailEdit">取消</n-button>
+          <n-button size="small" type="primary" attr-type="submit" :loading="submitting">保存修改</n-button>
+        </div>
+      </form>
+      <template v-else>
+        <div v-if="detailLoading" class="loading-row"><n-spin size="small" /><span>正在加载外部节点链接…</span></div>
+        <template v-if="selectedShare">
+          <section class="server-detail-section server-detail-section--wide">
+            <dl class="server-details server-details--two-col">
+              <div><dt>名称</dt><dd>{{ selectedShare.landing.name }}</dd></div>
+              <div><dt>节点用途</dt><dd>{{ nodeRoleLabel(selectedShare.landing.node_role) }}</dd></div>
+              <div><dt>协议</dt><dd>{{ landingProtocolLabel(selectedShare.landing.protocol) }}</dd></div>
+              <div><dt>地址</dt><dd>{{ relayEndpointLabel(selectedShare.landing.host, selectedShare.landing.port) }}</dd></div>
+              <div><dt>可见性</dt><dd>{{ landingVisibilityLabel(selectedShare.landing.visibility) }}</dd></div>
+            </dl>
+          </section>
+          <section class="server-detail-section server-detail-section--wide">
+            <div class="section-heading server-section-header">
+              <h3 class="system-info-title">节点链接</h3>
+            </div>
+            <n-input :value="selectedShare.uri" type="textarea" readonly :autosize="{ minRows: 3 }" />
+            <div class="modal-actions">
+              <n-button size="small" secondary @click="showExternalNodeQRCode">二维码</n-button>
+              <n-button size="small" type="primary" @click="copyExternalNodeURI">{{ copiedShareURI ? '链接已复制' : '复制节点链接' }}</n-button>
+            </div>
+          </section>
+          <div class="modal-actions">
+            <n-button size="small" secondary @click="setDetailOpen(false)">关闭</n-button>
+          </div>
+        </template>
+        <div v-else-if="!detailLoading" class="modal-actions"><n-button size="small" secondary @click="setDetailOpen(false)">关闭</n-button></div>
+      </template>
     </n-card>
   </n-modal>
 

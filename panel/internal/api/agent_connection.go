@@ -46,22 +46,20 @@ func (s *server) agentWebSocket(w http.ResponseWriter, r *http.Request) {
 		Capabilities:   metadata.CapabilitySet(),
 	}
 
-	previous := s.agents.TrackConnection(agent.ServerID, currentConnection)
-	if previous != nil {
-		previous.Socket.CloseNow()
-	}
-
 	statusContext, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	err = s.agents.SetAgentConnectedMetadata(statusContext, agent.ID, agent.ServerID, metadata)
 	cancel()
 	if err != nil {
-		s.agents.DisconnectCurrent(agent.ServerID, currentConnection)
 		if errors.Is(err, agentcontrol.ErrArchived) || errors.Is(err, agentcontrol.ErrServerNotFound) {
 			return
 		}
 		log.Printf("set agent %d server %d online: %v", agent.ID, agent.ServerID, err)
 		_ = connection.Close(websocket.StatusInternalError, "server status update failed")
 		return
+	}
+	previous := s.agents.TrackConnection(agent.ServerID, currentConnection)
+	if previous != nil {
+		previous.Socket.CloseNow()
 	}
 	log.Printf("agent %d connected to server %d", agent.ID, agent.ServerID)
 	if err := s.agents.NotifyProbeTasks(agent.ServerID, s.monitor); err != nil {

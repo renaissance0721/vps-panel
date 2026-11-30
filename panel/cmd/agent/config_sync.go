@@ -267,41 +267,45 @@ func newConfigSynchronizer(value config, client *http.Client) *configSynchronize
 				}
 			}
 			synchronizer.components, err = applyManagedComponents(ctx, state, applyXray, applyRealm, chinaFirewall)
-			managedErr := err
+			if err != nil {
+				synchronizer.components["singbox"] = "unknown"
+				synchronizer.components["hy2_instances"] = "unknown"
+				synchronizer.components["hy2_port_hopping"] = "unknown"
+				return err
+			}
 			if deferMigration {
 				synchronizer.components["singbox"] = "unknown"
 				synchronizer.components["hy2_instances"] = "unknown"
 				synchronizer.components["hy2_port_hopping"] = "unknown"
-				return errors.Join(managedErr, errors.New("other managed configuration changed; Hysteria2 migration will retry after synchronization"))
+				return errors.New("other managed configuration changed; Hysteria2 migration will retry after synchronization")
 			}
-			var hy2Err error
-			synchronizer.hy2Results, hy2Err = hy2.apply(ctx, state, func(ctx context.Context) error { return synchronizer.refreshHopping(ctx, state) })
-			if hy2Err != nil {
+			synchronizer.hy2Results, err = hy2.apply(ctx, state, func(ctx context.Context) error { return synchronizer.refreshHopping(ctx, state) })
+			if err != nil {
 				synchronizer.components["singbox"] = "failed"
 				synchronizer.components["hy2_instances"] = "failed"
 				synchronizer.components["hy2_port_hopping"] = "failed"
-				return errors.Join(managedErr, hy2Err)
+				return err
 			}
 			synchronizer.components["singbox"] = "success"
 			synchronizer.components["hy2_instances"] = "success"
 			synchronizer.components["hy2_port_hopping"] = "success"
 			if keepXrayBinary && state.Xray.Purge && !state.Xray.Enabled && len(state.Hysteria2Migrations) == 0 {
-				remaining, listErr := hy2.instances()
-				if listErr != nil {
-					return errors.Join(managedErr, listErr)
+				remaining, err := hy2.instances()
+				if err != nil {
+					return err
 				}
 				used := false
 				for _, instance := range remaining {
 					used = used || instance.kernel == "xray"
 				}
 				if !used {
-					if purgeErr := xray.purge(ctx); purgeErr != nil {
+					if err := xray.purge(ctx); err != nil {
 						synchronizer.components["xray"] = "failed"
-						return errors.Join(managedErr, purgeErr)
+						return err
 					}
 				}
 			}
-			return managedErr
+			return nil
 		}
 		synchronizer.components, err = applyManagedComponents(ctx, state, xray.apply, realm.apply, chinaFirewall)
 		return errors.Join(err, applySingboxAndHopping(ctx, state, singbox, synchronizer.refreshHopping, synchronizer.components))

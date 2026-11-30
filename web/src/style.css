@@ -1059,20 +1059,65 @@ td.server-actions {
   font-weight: 700;
 }
 
+.proxy-table,
+.relay-table,
+.external-node-table {
+  table-layout: fixed;
+  min-width: 920px;
+}
+
 .proxy-table th,
 .proxy-table td,
 .relay-table th,
-.relay-table td {
+.relay-table td,
+.external-node-table th,
+.external-node-table td {
   padding: 10px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.proxy-table td:not(.reorder-cell) > span,
+.proxy-table td > small,
+.relay-table td:not(.reorder-cell) > span,
+.relay-table td > small,
+.external-node-table td:not(.reorder-cell) > span,
+.external-node-table td > small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .proxy-table .server-action-buttons,
-.relay-table .server-action-buttons {
-  min-width: 104px;
+.relay-table .server-action-buttons,
+.external-node-table .server-action-buttons {
+  flex-wrap: nowrap;
+  white-space: nowrap;
 }
 
-.relay-table .server-actions {
-  width: 1%;
+.proxy-table .server-actions,
+.relay-table .server-actions,
+.external-node-table .server-actions {
+  overflow: visible;
+  white-space: nowrap;
+}
+
+.managed-node-card .server-table-wrap {
+  max-height: clamp(260px, 46vh, 520px);
+  overflow-y: auto;
+}
+
+.external-node-card .server-table-wrap {
+  max-height: clamp(220px, 34vh, 380px);
+  overflow-y: auto;
+}
+
+.managed-node-card .server-table thead th,
+.external-node-card .server-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--color-surface);
 }
 
 .server-table tbody tr:last-child td {

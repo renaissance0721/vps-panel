@@ -144,6 +144,15 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
     <n-empty v-else-if="filteredProxies.length === 0" description="当前没有代理节点" />
     <div v-else class="server-table-wrap">
       <table class="server-table proxy-table">
+        <colgroup>
+          <col style="width: 42px" />
+          <col style="width: 18%" />
+          <col style="width: 14%" />
+          <col style="width: 22%" />
+          <col style="width: 15%" />
+          <col style="width: 17%" />
+          <col style="width: 184px" />
+        </colgroup>
         <thead>
           <tr>
             <th class="reorder-cell" aria-label="排序"></th>

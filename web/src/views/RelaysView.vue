@@ -725,6 +725,15 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
     <n-empty v-else-if="filteredRelays.length === 0" description="当前没有中转规则" />
     <div v-else class="server-table-wrap">
       <table class="server-table relay-table">
+        <colgroup>
+          <col v-if="category === 'local'" style="width: 42px" />
+          <col style="width: 19%" />
+          <col style="width: 13%" />
+          <col style="width: 19%" />
+          <col style="width: 22%" />
+          <col style="width: 15%" />
+          <col :style="{ width: category === 'local' ? '184px' : '88px' }" />
+        </colgroup>
         <thead><tr><th v-if="category === 'local'" class="reorder-cell" aria-label="排序"></th><th>名称</th><th>服务器</th><th>入口</th><th>目标</th><th>状态</th><th>操作</th></tr></thead>
         <TransitionGroup :key="category" tag="tbody" name="table-row-order">
           <tr v-for="value in filteredRelays" :key="value.id" :class="{ 'row-dragging': draggedID === value.id, 'row-drop-target': dropTargetID === value.id }" @dragover="dragOver($event, value.id)" @dragleave="dropTargetID === value.id && (dropTargetID = null)" @drop.prevent="dropRelay(value.id)">

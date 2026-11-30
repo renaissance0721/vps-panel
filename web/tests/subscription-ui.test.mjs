@@ -55,7 +55,7 @@ test('Clash Verge 示例支持单个 SOCKS5 落地节点', async () => {
 })
 
 test('订阅用户自适应卡片、共享订阅双列且窄屏单列', () => {
-  const users = managementSource.slice(managementSource.indexOf("currentTab === 'users'"), managementSource.indexOf("currentTab === 'plans'"))
+  const users = managementSource.slice(managementSource.indexOf('subscription-users-subsection'), managementSource.indexOf('<h3 class="system-info-title">发布节点</h3>'))
   assert.match(users, /class="subscription-user-grid"/)
   assert.match(users, /@click="openUser\(value\)"/)
   assert.doesNotMatch(users, /<table|TransitionGroup|dragstart|draggable/)
@@ -116,8 +116,8 @@ test('订阅管理对 Admin 和 VIP 开放，并严格限制可见 Tab', () => {
   assert.match(appSource, /<SubscriptionManagementView[\s\S]*:role="state\.user\?\.role"/)
   assert.match(managementSource, /currentTab: SubscriptionTab/)
   assert.match(managementSource, /emit\('selectTab', tab.id\)/)
-  assert.match(managementSource, /props\.role === 'vip'[\s\S]*\{ id: 'personal', label: '个人订阅' \}/)
-  assert.match(managementSource, /\{ id: 'personal', label: '个人订阅' \},\s*\{ id: 'remote', label: '机场订阅' \},\s*\{ id: 'users', label: '订阅用户' \},\s*\{ id: 'plans', label: '共享订阅' \},\s*\{ id: 'nodes', label: '发布节点' \},\s*\{ id: 'configuration', label: '分流模板' \}/)
+  assert.match(managementSource, /props\.role === 'vip'[\s\S]*\{ id: 'personal', label: '订阅库' \}/)
+  assert.match(managementSource, /\{ id: 'personal', label: '订阅库' \},\s*\{ id: 'plans', label: '共享订阅' \},\s*\{ id: 'configuration', label: '分流模板' \}/)
 })
 
 test('订阅管理覆盖用户、套餐和发布节点操作且固定已创建节点拓扑', () => {
@@ -141,7 +141,7 @@ test('订阅管理覆盖用户、套餐和发布节点操作且固定已创建�
 })
 
 test('个人订阅卡片只保留四个操作，复制入口打开格式弹窗', () => {
-  const personalSection = managementSource.slice(managementSource.indexOf("currentTab === 'personal'"), managementSource.indexOf("currentTab === 'users'"))
+  const personalSection = managementSource.slice(managementSource.indexOf("activeTab === 'personal'"), managementSource.indexOf("activeTab === 'plans'"))
   const actions = personalSection.match(/<div class="personal-subscription-actions">([\s\S]*?)<\/div>/)?.[1] ?? ''
   assert.deepEqual([...actions.matchAll(/<n-button[^>]*>([^<]+)<\/n-button>/g)].map(match => match[1]), ['复制链接', '二维码', '编辑', '删除'])
   assert.match(actions, /@click="openSubscriptionLinkModal\(value\)"/)

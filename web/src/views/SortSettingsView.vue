@@ -145,14 +145,6 @@ function removeCountry(code: string) {
   updateCountryOrder(countryOrder.value.filter((item) => item !== code))
 }
 
-function moveCountry(index: number, delta: -1 | 1) {
-  const nextIndex = index + delta
-  if (nextIndex < 0 || nextIndex >= countryOrder.value.length) return
-  const next = [...countryOrder.value]
-  ;[next[index], next[nextIndex]] = [next[nextIndex]!, next[index]!]
-  updateCountryOrder(next)
-}
-
 function startCountryDrag(event: DragEvent, code: string) {
   if (sorting.value || !event.dataTransfer) return
   const source = (event.currentTarget as HTMLElement | null)?.closest('.sort-country-item') as HTMLElement | null
@@ -458,8 +450,6 @@ onUnmounted(() => {
             <span class="sort-country-name">{{ countryDisplayName(code) }}</span>
             <small class="sort-country-code">{{ code }}</small>
             <span class="sort-country-item-actions">
-              <button type="button" class="sort-mini-btn" :disabled="sorting || index === 0" title="上移" aria-label="上移" @click="moveCountry(index, -1)">↑</button>
-              <button type="button" class="sort-mini-btn" :disabled="sorting || index === countryOrder.length - 1" title="下移" aria-label="下移" @click="moveCountry(index, 1)">↓</button>
               <button type="button" class="sort-mini-btn sort-mini-btn--danger" :disabled="sorting" title="移除" aria-label="移除" @click="removeCountry(code)">×</button>
             </span>
           </div>

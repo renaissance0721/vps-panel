@@ -301,14 +301,18 @@ const draggedPersonalNodeID = ref<number | null>(null)
 const personalDropTargetID = ref<number | null>(null)
 let nextPersonalNodeID = -1
 
+const activeTab = computed<SubscriptionTab>(() => (
+  props.currentTab === 'remote'
+    ? 'personal'
+    : (props.currentTab === 'users' || props.currentTab === 'nodes')
+      ? 'plans'
+      : props.currentTab
+))
 const tabs = computed<{ id: SubscriptionTab; label: string }[]>(() => props.role === 'vip'
-  ? [{ id: 'personal', label: '个人订阅' }, { id: 'remote', label: '机场订阅' }]
+  ? [{ id: 'personal', label: '订阅库' }]
   : [
-      { id: 'personal', label: '个人订阅' },
-      { id: 'remote', label: '机场订阅' },
-      { id: 'users', label: '订阅用户' },
+      { id: 'personal', label: '订阅库' },
       { id: 'plans', label: '共享订阅' },
-      { id: 'nodes', label: '发布节点' },
       { id: 'configuration', label: '分流模板' },
     ])
 const enabledPlans = computed(() => plans.value.filter((plan) => plan.enabled || plan.id === selectedUser.value?.plan_id))
@@ -1695,129 +1699,136 @@ onUnmounted(() => {
 <template>
   <ErrorDialog v-model:message="error" />
   <div class="subscription-tabs" role="tablist">
-    <n-button v-for="tab in tabs" :key="tab.id" :type="currentTab === tab.id ? 'primary' : 'default'" @click="emit('selectTab', tab.id)">{{ tab.label }}</n-button>
+    <n-button v-for="tab in tabs" :key="tab.id" :type="activeTab === tab.id ? 'primary' : 'default'" @click="emit('selectTab', tab.id)">{{ tab.label }}</n-button>
   </div>
   <div v-if="loading" class="loading-row"><n-spin size="small" /><span>正在加载订阅管理…</span></div>
 
-  <section v-else-if="currentTab === 'personal'" class="subscription-section">
-    <div class="section-heading"><span></span><n-button type="primary" :disabled="reorderingPersonalSubscriptionID !== null" @click="openCreatePersonal">新增个人订阅</n-button></div>
-    <n-empty v-if="personalSubscriptions.length === 0" description="暂无个人订阅" />
-    <TransitionGroup v-else tag="div" class="personal-subscription-grid" name="subscription-card-order">
-      <n-card
-        v-for="value in personalSubscriptions"
-        :key="value.id"
-        class="personal-subscription-card subscription-sort-card"
-        :class="{
-          'subscription-card-dragging': draggedPersonalSubscriptionID === value.id,
-          'subscription-card-drop-target': personalSubscriptionDropTargetID === value.id,
-        }"
-        @dragover="dragOverPersonalSubscription($event, value.id)"
-        @dragleave="personalSubscriptionDropTargetID === value.id && (personalSubscriptionDropTargetID = null)"
-        @drop.prevent="dropPersonalSubscription(value.id)"
-      >
-        <template #header>
-          <div class="personal-subscription-header">
+  <section v-else-if="activeTab === 'personal'" class="subscription-section subscription-merged-section">
+    <div class="subscription-subsection">
+      <div class="section-heading"><h3 class="system-info-title">个人订阅</h3><n-button type="primary" :disabled="reorderingPersonalSubscriptionID !== null" @click="openCreatePersonal">新增个人订阅</n-button></div>
+      <n-empty v-if="personalSubscriptions.length === 0" description="暂无个人订阅" />
+      <TransitionGroup v-else tag="div" class="personal-subscription-grid" name="subscription-card-order">
+        <n-card
+          v-for="value in personalSubscriptions"
+          :key="value.id"
+          class="personal-subscription-card subscription-sort-card"
+          :class="{
+            'subscription-card-dragging': draggedPersonalSubscriptionID === value.id,
+            'subscription-card-drop-target': personalSubscriptionDropTargetID === value.id,
+          }"
+          @dragover="dragOverPersonalSubscription($event, value.id)"
+          @dragleave="personalSubscriptionDropTargetID === value.id && (personalSubscriptionDropTargetID = null)"
+          @drop.prevent="dropPersonalSubscription(value.id)"
+        >
+          <template #header>
+            <div class="personal-subscription-header">
+              <span
+                class="drag-handle"
+                :class="{ 'drag-handle--disabled': reorderingPersonalSubscriptionID !== null }"
+                :draggable="reorderingPersonalSubscriptionID === null"
+                title="拖动排序"
+                aria-label="拖动个人订阅排序"
+                @dragstart="startPersonalSubscriptionDrag($event, value.id)"
+                @dragend="endPersonalSubscriptionDrag"
+              ><span></span><span></span><span></span></span>
+              <div><strong>{{ value.name }}</strong><span>Client：{{ value.client_name }}</span></div>
+            </div>
+          </template>
+          <template #header-extra><n-tag :type="value.enabled ? 'success' : 'default'">{{ value.enabled ? '启用' : '停用' }}</n-tag></template>
+          <div class="personal-subscription-summary">
+            <div><span>节点 / 分流</span><strong>{{ value.nodes.length }} 个节点 · {{ value.routing_preset_name }}</strong></div>
+            <div><span>Mihomo 模板</span><strong>{{ value.mihomo_template_name || '内置默认' }}</strong></div>
+            <div><span>Shadowrocket 模板</span><strong>{{ value.shadowrocket_template_name || '内置默认' }}</strong></div>
+          </div>
+          <div class="personal-subscription-actions">
+            <n-button size="small" secondary :disabled="reorderingPersonalSubscriptionID !== null" @click="openSubscriptionLinkModal(value)">复制链接</n-button>
+            <n-button size="small" secondary :disabled="reorderingPersonalSubscriptionID !== null" @click="showSubscriptionQR(value)">二维码</n-button>
+            <n-button size="small" secondary :disabled="reorderingPersonalSubscriptionID !== null" @click="openEditPersonal(value)">编辑</n-button>
+            <n-button size="small" type="error" secondary :disabled="reorderingPersonalSubscriptionID !== null" @click="deletePersonal(value)">删除</n-button>
+          </div>
+        </n-card>
+      </TransitionGroup>
+    </div>
+    <div class="subscription-subsection">
+      <RemoteSubscriptionsView />
+    </div>
+  </section>
+
+  <section v-else-if="activeTab === 'plans'" class="subscription-section subscription-merged-section">
+    <div class="subscription-subsection">
+      <div class="section-heading"><h3 class="system-info-title">共享订阅</h3><n-button type="primary" @click="openCreatePlan">新增共享订阅</n-button></div>
+      <n-empty v-if="plans.length === 0" description="暂无共享订阅" />
+      <div v-else class="subscription-plan-grid">
+        <n-card v-for="value in plans" :key="value.id" class="subscription-plan-card subscription-overview-card" size="small" :title="value.name">
+          <template #header-extra><n-tag :type="value.enabled ? 'success' : 'default'" size="small">{{ value.enabled ? '启用' : '停用' }}</n-tag></template>
+          <div class="subscription-plan-summary"><span>流量额度：<strong>{{ value.traffic_limit_bytes !== null ? formatClientTrafficBytes(value.traffic_limit_bytes) : '不限流量' }}</strong></span><span>节点数量：<strong>{{ value.nodes.length }} 个</strong></span></div>
+          <div class="subscription-card-actions"><n-button size="small" secondary @click="openEditPlan(value)">编辑</n-button><n-button size="small" type="error" secondary @click="deletePlan(value)">删除</n-button></div>
+        </n-card>
+      </div>
+    </div>
+
+    <div class="subscription-subsection subscription-users-subsection">
+      <div class="section-heading"><h3 class="system-info-title">订阅用户</h3></div>
+      <n-empty v-if="users.length === 0" description="暂无订阅用户" />
+      <div v-else class="subscription-user-grid">
+        <n-card v-for="value in users" :key="value.user_id" class="subscription-user-card subscription-overview-card" size="small" :title="value.username">
+          <template #header-extra><n-tag :type="value.active ? 'success' : 'warning'" size="small">{{ statusLabels[value.status] ?? value.status }}</n-tag></template>
+          <div class="personal-subscription-summary">
+            <div><span>共享订阅</span><strong>{{ value.plan_name || '未开通' }}</strong></div>
+            <div><span>已用 / 总量</span><strong>{{ formatClientTrafficBytes(value.used_bytes) }} / {{ value.traffic_limit_bytes !== null ? formatClientTrafficBytes(value.traffic_limit_bytes) : '不限' }}</strong></div>
+            <div><span>到期时间</span><strong>{{ value.expires_at ? formatTime(value.expires_at) : '不限' }}</strong></div>
+            <div><span>节点数量</span><strong>{{ value.enabled_node_count }} 个</strong></div>
+          </div>
+          <div class="subscription-card-actions"><n-button size="small" secondary @click="openUser(value)">查看 / 编辑</n-button></div>
+        </n-card>
+      </div>
+    </div>
+
+    <div class="subscription-subsection">
+      <div class="section-heading"><h3 class="system-info-title">发布节点</h3><n-button type="primary" :disabled="proxies.length === 0 || reorderingPublishedNodeID !== null" @click="openCreateNode">新增发布节点</n-button></div>
+      <n-empty v-if="nodes.length === 0" description="暂无发布节点" />
+      <TransitionGroup v-else tag="div" class="published-node-list" name="subscription-card-order">
+        <n-card
+          v-for="value in nodes"
+          :key="value.id"
+          class="published-node-card subscription-sort-card"
+          :class="{
+            'subscription-card-dragging': draggedPublishedNodeID === value.id,
+            'subscription-card-drop-target': publishedNodeDropTargetID === value.id,
+          }"
+          @dragover="dragOverPublishedNode($event, value.id)"
+          @dragleave="publishedNodeDropTargetID === value.id && (publishedNodeDropTargetID = null)"
+          @drop.prevent="dropPublishedNode(value.id)"
+        >
+          <div class="published-node-row">
             <span
               class="drag-handle"
-              :class="{ 'drag-handle--disabled': reorderingPersonalSubscriptionID !== null }"
-              :draggable="reorderingPersonalSubscriptionID === null"
+              :class="{ 'drag-handle--disabled': reorderingPublishedNodeID !== null }"
+              :draggable="reorderingPublishedNodeID === null"
               title="拖动排序"
-              aria-label="拖动个人订阅排序"
-              @dragstart="startPersonalSubscriptionDrag($event, value.id)"
-              @dragend="endPersonalSubscriptionDrag"
+              aria-label="拖动发布节点排序"
+              @dragstart="startPublishedNodeDrag($event, value.id)"
+              @dragend="endPublishedNodeDrag"
             ><span></span><span></span><span></span></span>
-            <div><strong>{{ value.name }}</strong><span>Client：{{ value.client_name }}</span></div>
+            <div class="published-node-identity">
+              <div><strong>{{ nodeDisplayName(value) }}</strong><n-tag :type="value.enabled ? 'success' : 'default'" size="small">{{ value.enabled ? '启用' : '停用' }}</n-tag></div>
+              <span>{{ value.mode === 'direct' ? '单一节点' : '中转 + 落地' }}</span>
+            </div>
+            <dl class="published-node-details">
+              <div><dt>入口</dt><dd>{{ value.entry_address }}:{{ value.entry_port }}</dd></div>
+              <div><dt>所属共享订阅</dt><dd>{{ nodePlanNames(value.id) || '未加入共享订阅' }}</dd></div>
+              <div class="published-node-route"><dt>链路</dt><dd v-if="value.mode === 'relay'">{{ value.source_server_name }} · Realm → {{ value.target_server_name }} · {{ value.target_proxy_name }}</dd><dd v-else>{{ value.target_server_name }} · {{ value.target_proxy_name }}</dd></div>
+            </dl>
+            <div class="published-node-actions">
+              <n-button size="small" secondary :disabled="reorderingPublishedNodeID !== null" @click="openEditNode(value)">编辑</n-button>
+              <n-button size="small" type="error" secondary :disabled="reorderingPublishedNodeID !== null" @click="deleteNode(value)">删除</n-button>
+            </div>
           </div>
-        </template>
-        <template #header-extra><n-tag :type="value.enabled ? 'success' : 'default'">{{ value.enabled ? '启用' : '停用' }}</n-tag></template>
-        <div class="personal-subscription-summary">
-          <div><span>节点 / 分流</span><strong>{{ value.nodes.length }} 个节点 · {{ value.routing_preset_name }}</strong></div>
-          <div><span>Mihomo 模板</span><strong>{{ value.mihomo_template_name || '内置默认' }}</strong></div>
-          <div><span>Shadowrocket 模板</span><strong>{{ value.shadowrocket_template_name || '内置默认' }}</strong></div>
-        </div>
-        <div class="personal-subscription-actions">
-          <n-button size="small" secondary :disabled="reorderingPersonalSubscriptionID !== null" @click="openSubscriptionLinkModal(value)">复制链接</n-button>
-          <n-button size="small" secondary :disabled="reorderingPersonalSubscriptionID !== null" @click="showSubscriptionQR(value)">二维码</n-button>
-          <n-button size="small" secondary :disabled="reorderingPersonalSubscriptionID !== null" @click="openEditPersonal(value)">编辑</n-button>
-          <n-button size="small" type="error" secondary :disabled="reorderingPersonalSubscriptionID !== null" @click="deletePersonal(value)">删除</n-button>
-        </div>
-      </n-card>
-    </TransitionGroup>
-  </section>
-
-  <section v-else-if="currentTab === 'users'" class="subscription-section">
-    <n-empty v-if="users.length === 0" description="暂无订阅用户" />
-    <div v-else class="subscription-user-grid">
-      <n-card v-for="value in users" :key="value.user_id" class="subscription-user-card subscription-overview-card" size="small" :title="value.username">
-        <template #header-extra><n-tag :type="value.active ? 'success' : 'warning'" size="small">{{ statusLabels[value.status] ?? value.status }}</n-tag></template>
-        <div class="personal-subscription-summary">
-          <div><span>共享订阅</span><strong>{{ value.plan_name || '未开通' }}</strong></div>
-          <div><span>已用 / 总量</span><strong>{{ formatClientTrafficBytes(value.used_bytes) }} / {{ value.traffic_limit_bytes !== null ? formatClientTrafficBytes(value.traffic_limit_bytes) : '不限' }}</strong></div>
-          <div><span>到期时间</span><strong>{{ value.expires_at ? formatTime(value.expires_at) : '不限' }}</strong></div>
-          <div><span>节点数量</span><strong>{{ value.enabled_node_count }} 个</strong></div>
-        </div>
-        <div class="subscription-card-actions"><n-button size="small" secondary @click="openUser(value)">查看 / 编辑</n-button></div>
-      </n-card>
+        </n-card>
+      </TransitionGroup>
     </div>
   </section>
 
-  <section v-else-if="currentTab === 'plans'" class="subscription-section">
-    <div class="section-heading"><span></span><n-button type="primary" @click="openCreatePlan">新增共享订阅</n-button></div>
-    <n-empty v-if="plans.length === 0" description="暂无共享订阅" />
-    <div v-else class="subscription-plan-grid">
-      <n-card v-for="value in plans" :key="value.id" class="subscription-plan-card subscription-overview-card" size="small" :title="value.name">
-        <template #header-extra><n-tag :type="value.enabled ? 'success' : 'default'" size="small">{{ value.enabled ? '启用' : '停用' }}</n-tag></template>
-        <div class="subscription-plan-summary"><span>流量额度：<strong>{{ value.traffic_limit_bytes !== null ? formatClientTrafficBytes(value.traffic_limit_bytes) : '不限流量' }}</strong></span><span>节点数量：<strong>{{ value.nodes.length }} 个</strong></span></div>
-        <div class="subscription-card-actions"><n-button size="small" secondary @click="openEditPlan(value)">编辑</n-button><n-button size="small" type="error" secondary @click="deletePlan(value)">删除</n-button></div>
-      </n-card>
-    </div>
-  </section>
-
-  <section v-else-if="currentTab === 'nodes'" class="subscription-section">
-    <div class="section-heading"><span></span><n-button type="primary" :disabled="proxies.length === 0 || reorderingPublishedNodeID !== null" @click="openCreateNode">新增发布节点</n-button></div>
-    <n-empty v-if="nodes.length === 0" description="暂无发布节点" />
-    <TransitionGroup v-else tag="div" class="published-node-list" name="subscription-card-order">
-      <n-card
-        v-for="value in nodes"
-        :key="value.id"
-        class="published-node-card subscription-sort-card"
-        :class="{
-          'subscription-card-dragging': draggedPublishedNodeID === value.id,
-          'subscription-card-drop-target': publishedNodeDropTargetID === value.id,
-        }"
-        @dragover="dragOverPublishedNode($event, value.id)"
-        @dragleave="publishedNodeDropTargetID === value.id && (publishedNodeDropTargetID = null)"
-        @drop.prevent="dropPublishedNode(value.id)"
-      >
-        <div class="published-node-row">
-          <span
-            class="drag-handle"
-            :class="{ 'drag-handle--disabled': reorderingPublishedNodeID !== null }"
-            :draggable="reorderingPublishedNodeID === null"
-            title="拖动排序"
-            aria-label="拖动发布节点排序"
-            @dragstart="startPublishedNodeDrag($event, value.id)"
-            @dragend="endPublishedNodeDrag"
-          ><span></span><span></span><span></span></span>
-          <div class="published-node-identity">
-            <div><strong>{{ nodeDisplayName(value) }}</strong><n-tag :type="value.enabled ? 'success' : 'default'" size="small">{{ value.enabled ? '启用' : '停用' }}</n-tag></div>
-            <span>{{ value.mode === 'direct' ? '单一节点' : '中转 + 落地' }}</span>
-          </div>
-          <dl class="published-node-details">
-            <div><dt>入口</dt><dd>{{ value.entry_address }}:{{ value.entry_port }}</dd></div>
-            <div><dt>所属共享订阅</dt><dd>{{ nodePlanNames(value.id) || '未加入共享订阅' }}</dd></div>
-            <div class="published-node-route"><dt>链路</dt><dd v-if="value.mode === 'relay'">{{ value.source_server_name }} · Realm → {{ value.target_server_name }} · {{ value.target_proxy_name }}</dd><dd v-else>{{ value.target_server_name }} · {{ value.target_proxy_name }}</dd></div>
-          </dl>
-          <div class="published-node-actions">
-            <n-button size="small" secondary :disabled="reorderingPublishedNodeID !== null" @click="openEditNode(value)">编辑</n-button>
-            <n-button size="small" type="error" secondary :disabled="reorderingPublishedNodeID !== null" @click="deleteNode(value)">删除</n-button>
-          </div>
-        </div>
-      </n-card>
-    </TransitionGroup>
-  </section>
-
-  <RemoteSubscriptionsView v-else-if="currentTab === 'remote'" />
   <section v-else class="subscription-section configuration-grid">
     <p class="form-help">通用分流方案负责策略组、规则源和 Rules；客户端模板只负责对应客户端的基础配置。个人订阅和共享订阅分别选择一套分流方案，以及独立的 Mihomo、Shadowrocket 模板。</p>
     <n-card title="通用分流方案" :bordered="true">
@@ -2231,6 +2242,20 @@ onUnmounted(() => {
 .subscription-card-actions {
   justify-content: flex-end;
   margin-top: auto;
+}
+
+.subscription-merged-section {
+  display: grid;
+  gap: 28px;
+}
+
+.subscription-subsection {
+  display: grid;
+  gap: 12px;
+}
+
+.subscription-subsection .system-info-title {
+  margin: 0;
 }
 
 .personal-subscription-grid {

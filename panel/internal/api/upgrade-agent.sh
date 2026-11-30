@@ -10,6 +10,7 @@ CONFIG_FILE="/etc/vps-panel-agent/config.json"
 SERVICE_NAME="vps-panel-agent"
 
 architecture=""
+agent_variant="standard"
 temporary_dir=""
 init_system=""
 service_file=""
@@ -69,6 +70,29 @@ detect_init_system() {
 
 write_systemd_service() {
   service_path=$1
+  if [ "$agent_variant" = "lite" ]; then
+    cat >"$service_path" <<EOF
+[Unit]
+Description=VPS Panel Agent Lite
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=${BINARY_PATH} --lite
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/vps-panel/agent /opt/vps-panel/xray /etc/vps-panel/xray /opt/vps-panel/realm /etc/vps-panel/realm /var/lib/vps-panel/agent /etc/systemd/system
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    return
+  fi
   cat >"$service_path" <<EOF
 [Unit]
 Description=VPS Panel Agent
@@ -93,6 +117,26 @@ EOF
 
 write_openrc_service() {
   service_path=$1
+  if [ "$agent_variant" = "lite" ]; then
+    cat >"$service_path" <<EOF
+#!/sbin/openrc-run
+
+name="VPS Panel Agent Lite"
+description="VPS Panel Agent Lite"
+supervisor="supervise-daemon"
+command="${BINARY_PATH}"
+command_args="--lite"
+respawn_delay=3
+respawn_max=0
+retry="TERM/10/KILL/5"
+umask=0077
+
+depend() {
+  need net
+}
+EOF
+    return
+  fi
   cat >"$service_path" <<EOF
 #!/sbin/openrc-run
 
@@ -173,13 +217,18 @@ for command_name in curl uname install mktemp chmod sha256sum awk tr id; do
   command -v "$command_name" >/dev/null 2>&1 || fail "required command not found: ${command_name}"
 done
 detect_init_system
+if [ -f "$service_file" ] && awk '/--lite/ { found=1 } END { exit !found }' "$service_file"; then
+  agent_variant="lite"
+fi
 
 case "$(uname -m)" in
   x86_64 | amd64) architecture="amd64" ;;
   aarch64 | arm64) architecture="arm64" ;;
   *) fail "unsupported architecture: $(uname -m); only amd64 and arm64 are supported" ;;
 esac
-prepare_nftables_dependency
+if [ "$agent_variant" != "lite" ]; then
+  prepare_nftables_dependency
+fi
 
 temporary_dir=$(mktemp -d)
 trap on_exit 0
@@ -213,15 +262,16 @@ else
 fi
 
 install -d -m 0755 "$AGENT_DIR"
-install -d -m 0755 /opt/vps-panel/xray /opt/vps-panel/realm /opt/vps-panel/acme
-install -d -m 0700 /var/lib/vps-panel/acme
+install -d -m 0755 /opt/vps-panel/xray /opt/vps-panel/realm
 install -d -m 0700 /var/lib/vps-panel/agent
 install -d -m 0700 /etc/vps-panel/xray /etc/vps-panel/realm
-install -d -m 0755 /opt/vps-panel/sing-box
-install -d -m 0700 /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox
-[ ! -L /etc ] && [ ! -L /etc/vps-panel ] && [ ! -L /etc/vps-panel/hy2 ] || fail "Hysteria2 configuration directory must not use symlinks"
-if [ ! -d /etc/vps-panel/hy2 ]; then
-  install -d -m 0700 /etc/vps-panel/hy2
+if [ "${agent_variant:-standard}" != "lite" ]; then
+  install -d -m 0755 /opt/vps-panel/acme /opt/vps-panel/sing-box
+  install -d -m 0700 /var/lib/vps-panel/acme /etc/vps-panel/sing-box /etc/vps-panel/acme/sing-box /var/lib/vps-panel/acme-singbox
+  [ ! -L /etc ] && [ ! -L /etc/vps-panel ] && [ ! -L /etc/vps-panel/hy2 ] || fail "Hysteria2 configuration directory must not use symlinks"
+  if [ ! -d /etc/vps-panel/hy2 ]; then
+    install -d -m 0700 /etc/vps-panel/hy2
+  fi
 fi
 if [ -f "$BINARY_PATH" ]; then
   install -m 0755 "$BINARY_PATH" "${temporary_dir}/previous-agent"

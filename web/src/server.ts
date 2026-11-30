@@ -322,8 +322,17 @@ export function agentUpgradeStatus(value: ServerRecord) {
 
 export function agentImplementationLabel(implementation: string) {
   if (implementation === 'vps-panel-agent') return 'VPS Panel Agent'
+  if (implementation === 'vps-panel-agent-lite') return 'VPS Panel Agent Lite'
   if (implementation === 'io.github.matthewlu070111.boardray') return 'BoardRay'
   return implementation || '旧版 / 未声明'
+}
+
+export type AgentInstallVariant = 'standard' | 'lite'
+
+export function agentInstallCommandForVariant(command: string, variant: AgentInstallVariant): string {
+  const normalized = command.replace(/\s+--variant\s+(?:standard|lite)(?=\s|$)/g, '').trim()
+  if (!normalized || variant !== 'lite') return normalized
+  return `${normalized} --variant lite`
 }
 
 export function agentAPILabel(apiVersion: number) {

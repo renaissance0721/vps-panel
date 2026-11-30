@@ -346,6 +346,41 @@ func newConfigSynchronizer(value config, client *http.Client) *configSynchronize
 	return synchronizer
 }
 
+func newLiteConfigSynchronizer(value config, client *http.Client) *configSynchronizer {
+	xray := newXrayManager()
+	xray.acme = nil
+	realm := newRealmManager()
+	return &configSynchronizer{
+		config: value,
+		client: client,
+		now:    time.Now,
+		applyState: func(ctx context.Context, state desiredState) error {
+			if err := validateLiteDesiredState(state); err != nil {
+				return err
+			}
+			return errors.Join(xray.apply(ctx, state), realm.apply(ctx, state.Realm))
+		},
+		applyDecommission: func(context.Context, desiredState) error {
+			return errUnsupportedManagedConfig
+		},
+	}
+}
+
+func validateLiteDesiredState(state desiredState) error {
+	if state.BlockChinaInbound || state.Singbox != nil || len(state.Hysteria2Migrations) != 0 {
+		return errUnsupportedManagedConfig
+	}
+	for _, proxy := range state.Xray.Proxies {
+		if proxy.Protocol == "hysteria2" {
+			return errUnsupportedManagedConfig
+		}
+		if proxy.Security == "tls" && desiredTLSMode(proxy.TLS) == "acme" {
+			return errUnsupportedManagedConfig
+		}
+	}
+	return nil
+}
+
 func hysteriaHoppingRulesForState(state desiredState) ([]hy2HoppingRule, error) {
 	var proxies []desiredProxy
 	if state.Singbox != nil {

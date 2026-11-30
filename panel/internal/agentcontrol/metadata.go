@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	CurrentAPIVersion      = 1
-	OfficialImplementation = "vps-panel-agent"
+	CurrentAPIVersion          = 1
+	OfficialImplementation     = "vps-panel-agent"
+	OfficialLiteImplementation = "vps-panel-agent-lite"
 
 	CapabilityProxyVLESSACME       = "proxy.vless.tls.acme"
 	CapabilityProxyVLESSManual     = "proxy.vless.tls.manual"
@@ -172,12 +173,16 @@ func CanSelfUpgradeConnection(implementation string, apiVersion int, capabilitie
 	return canSelfUpgrade(implementation, apiVersion, capabilities[CapabilitySelfUpgrade])
 }
 
+func IsOfficialImplementation(implementation string) bool {
+	return implementation == OfficialImplementation || implementation == OfficialLiteImplementation
+}
+
 func canSelfUpgrade(implementation string, apiVersion int, hasSelfUpgrade bool) bool {
 	// Legacy fallback only exists to preserve upgrades for Agents deployed before identity metadata.
 	if implementation == "" && apiVersion == 0 {
 		return true
 	}
-	if implementation != OfficialImplementation || apiVersion != CurrentAPIVersion {
+	if !IsOfficialImplementation(implementation) || apiVersion != CurrentAPIVersion {
 		return false
 	}
 	return hasSelfUpgrade

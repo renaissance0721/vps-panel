@@ -37,9 +37,10 @@ var (
 	dialAgentWebSocket         = websocket.Dial
 	writeAgentHeartbeat        = sendHeartbeat
 	writeAgentMetrics          = sendMetrics
-	newAgentMetrics            = newMetricsCollector
-	newAgentConfigSynchronizer = newConfigSynchronizer
-	collectAgentMetrics        = func(collector *metricsCollector) (metricsMessage, bool) {
+	newAgentMetrics                = newMetricsCollector
+	newAgentConfigSynchronizer     = newConfigSynchronizer
+	newAgentLiteConfigSynchronizer = newLiteConfigSynchronizer
+	collectAgentMetrics            = func(collector *metricsCollector) (metricsMessage, bool) {
 		return collector.collect()
 	}
 	waitAgentReconnect = waitForReconnect
@@ -69,6 +70,17 @@ var agentCapabilities = []string{
 	agentcontrol.CapabilityComponentResults,
 	agentcontrol.CapabilityManagedRuntimePurge,
 	agentcontrol.CapabilitySelfDecommission,
+}
+
+var agentLiteCapabilities = []string{
+	agentcontrol.CapabilityProxyVLESSManual,
+	agentcontrol.CapabilityProxyVLESSReality,
+	agentcontrol.CapabilityProxyShadowsocks,
+	agentcontrol.CapabilityRelayRealm,
+	agentcontrol.CapabilityOutboundPreference,
+	agentcontrol.CapabilityMetrics,
+	agentcontrol.CapabilitySelfUpgrade,
+	agentcontrol.CapabilityManagedRuntimePurge,
 }
 
 func detectedAgentCapabilities(ctx context.Context) []string {
@@ -140,17 +152,6 @@ func main() {
 
 func run(arguments []string) error {
 	if len(arguments) == 1 && (arguments[0] == "version" || arguments[0] == "--version") {
-		executable, err := os.Executable()
-		if err != nil {
-			return fmt.Errorf("locate Agent binary for version check: %w", err)
-		}
-		if err := preserveCurrentAgentForStagedUpgrade(executable); err != nil {
-			return fmt.Errorf("preserve previous Agent before upgrade: %w", err)
-		}
-		if err := prepareStagedAgentSystemdSandbox(executable); err != nil {
-			os.Remove(filepath.Join(agentManagedDir, ".agent-migration-backup"))
-			return fmt.Errorf("prepare Agent systemd sandbox before upgrade: %w", err)
-		}
 		fmt.Printf("vps-panel-agent %s\n", agentVersion)
 		return nil
 	}
@@ -163,31 +164,17 @@ func run(arguments []string) error {
 	if len(arguments) == 1 && arguments[0] == "_self-uninstall" {
 		return runAgentSelfUninstall()
 	}
-	if len(arguments) > 0 && arguments[0] == agentSystemdMigrationRestartCommand {
-		return runAgentSystemdMigrationRestart(arguments[1:])
-	}
-	if len(arguments) == 1 && arguments[0] == "_prepare-systemd-sandbox" {
-		createdDropIn, err := applyAgentSystemdSandboxMigration()
-		if err != nil && createdDropIn {
-			return restoreAgentSystemdDropIn(err)
-		}
-		return err
-	}
-	if len(arguments) != 0 {
-		return errors.New("usage: vps-panel-agent [version | register --server URL --token TOKEN]")
-	}
-	migrated, err := migrateAgentSystemdSandbox()
-	if err != nil {
-		log.Printf("Agent systemd sandbox migration failed: %v", err)
-	} else if migrated {
-		log.Print("Agent systemd sandbox migration installed; restart scheduled")
-		return nil
+	lite := false
+	if len(arguments) == 1 && arguments[0] == "--lite" {
+		lite = true
+	} else if len(arguments) != 0 {
+		return errors.New("usage: vps-panel-agent [--lite | version | register [--lite] --server URL --token TOKEN]")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	publicIPv4Client := newPublicIPv4HTTPClient()
 	publicIPv6Client := newPublicIPv6HTTPClient()
-	return connectAgentWithPublicIPs(ctx, defaultConfigPath, func(ctx context.Context) string {
+	return connectAgentWithOptions(ctx, defaultConfigPath, lite, func(ctx context.Context) string {
 		return detectPublicIPv4(ctx, publicIPv4Client, publicIPv4Endpoint)
 	}, func(ctx context.Context) string {
 		return detectPublicIPv6(ctx, publicIPv6Client, publicIPv6Endpoint)
@@ -217,6 +204,7 @@ func runRegistration(arguments []string) error {
 	flags.SetOutput(io.Discard)
 	serverURL := flags.String("server", "", "Panel URL")
 	enrollmentToken := flags.String("token", "", "one-time enrollment token")
+	lite := flags.Bool("lite", false, "register as VPS Panel Agent Lite")
 	if err := flags.Parse(arguments); err != nil {
 		return fmt.Errorf("parse registration arguments: %w", err)
 	}
@@ -226,12 +214,13 @@ func runRegistration(arguments []string) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	_, err := registerAgent(
+	_, err := registerAgentWithMode(
 		ctx,
 		&http.Client{Timeout: 30 * time.Second},
 		*serverURL,
 		*enrollmentToken,
 		defaultConfigPath,
+		*lite,
 	)
 	if err != nil {
 		return err
@@ -247,6 +236,17 @@ func registerAgent(
 	enrollmentToken string,
 	configPath string,
 ) (config, error) {
+	return registerAgentWithMode(ctx, client, panelURL, enrollmentToken, configPath, false)
+}
+
+func registerAgentWithMode(
+	ctx context.Context,
+	client *http.Client,
+	panelURL string,
+	enrollmentToken string,
+	configPath string,
+	lite bool,
+) (config, error) {
 	panelURL, err := normalizePanelURL(panelURL)
 	if err != nil {
 		return config{}, err
@@ -259,13 +259,22 @@ func registerAgent(
 		return config{}, err
 	}
 
+	implementation := agentcontrol.OfficialImplementation
+	var capabilities []string
+	if lite {
+		implementation = agentcontrol.OfficialLiteImplementation
+		capabilities = append([]string(nil), agentLiteCapabilities...)
+	} else {
+		capabilities = detectedAgentCapabilities(ctx)
+	}
+
 	body, err := json.Marshal(registrationRequest{
 		EnrollmentToken:     enrollmentToken,
 		AgentVersion:        agentVersion,
 		ExistingConfig:      existingConfig,
-		AgentImplementation: agentcontrol.OfficialImplementation,
+		AgentImplementation: implementation,
 		AgentAPIVersion:     agentcontrol.CurrentAPIVersion,
-		AgentCapabilities:   detectedAgentCapabilities(ctx),
+		AgentCapabilities:   capabilities,
 	})
 	if err != nil {
 		return config{}, fmt.Errorf("encode registration request: %w", err)
@@ -388,11 +397,20 @@ func connectAgentWithPublicIPv4(ctx context.Context, configPath string, detect f
 }
 
 func connectAgentWithPublicIPs(ctx context.Context, configPath string, detectIPv4, detectIPv6 func(context.Context) string) error {
+	return connectAgentWithOptions(ctx, configPath, false, detectIPv4, detectIPv6)
+}
+
+func connectAgentWithOptions(ctx context.Context, configPath string, lite bool, detectIPv4, detectIPv6 func(context.Context) string) error {
 	value, err := readAgentConfig(configPath)
 	if err != nil {
 		return err
 	}
-	configSync := newAgentConfigSynchronizer(value, &http.Client{Timeout: 10 * time.Second})
+	var configSync *configSynchronizer
+	if lite {
+		configSync = newAgentLiteConfigSynchronizer(value, &http.Client{Timeout: 10 * time.Second})
+	} else {
+		configSync = newAgentConfigSynchronizer(value, &http.Client{Timeout: 10 * time.Second})
+	}
 	publicIPv4 := &publicIPState{detect: detectIPv4}
 	publicIPv6 := &publicIPState{detect: detectIPv6}
 	detectionContext, cancelDetection := context.WithTimeout(ctx, publicIPv4RequestTimeout)
@@ -404,7 +422,7 @@ func connectAgentWithPublicIPs(ctx context.Context, configPath string, detectIPv
 
 	reconnectDelay := initialReconnectDelay
 	for {
-		connected, authenticationRejected := connectAgentOnce(ctx, value, configSync, publicIPv4, publicIPv6)
+		connected, authenticationRejected := connectAgentOnce(ctx, value, configSync, publicIPv4, publicIPv6, lite)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -445,16 +463,28 @@ func readAgentConfig(configPath string) (config, error) {
 	return value, nil
 }
 
-func connectAgentOnce(ctx context.Context, value config, configSync *configSynchronizer, publicIPv4, publicIPv6 *publicIPState) (bool, bool) {
+func connectAgentOnce(ctx context.Context, value config, configSync *configSynchronizer, publicIPv4, publicIPv6 *publicIPState, lite bool) (bool, bool) {
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+value.AgentToken)
 	header.Set("X-VPS-Panel-Agent-Version", agentVersion)
-	header.Set("X-VPS-Panel-Agent-Implementation", agentcontrol.OfficialImplementation)
 	header.Set("X-VPS-Panel-Agent-API", fmt.Sprintf("%d", agentcontrol.CurrentAPIVersion))
-	firewallEnvironment := probeChinaFirewall(ctx, newChinaInboundFirewall())
-	hoppingCapabilities := newHY2HoppingManager().probe(ctx)
-	hy2RuntimeSupported := probeHY2Runtime(ctx)
-	capabilities := strings.Join(capabilitiesWithHY2Runtime(capabilitiesWithHopping(agentCapabilitiesForFirewallEnvironment(firewallEnvironment), hoppingCapabilities), hy2RuntimeSupported), ",")
+	implementation := agentcontrol.OfficialImplementation
+	var (
+		firewallEnvironment string
+		hoppingCapabilities [2]bool
+		hy2RuntimeSupported bool
+		capabilities        string
+	)
+	if lite {
+		implementation = agentcontrol.OfficialLiteImplementation
+		capabilities = strings.Join(agentLiteCapabilities, ",")
+	} else {
+		firewallEnvironment = probeChinaFirewall(ctx, newChinaInboundFirewall())
+		hoppingCapabilities = newHY2HoppingManager().probe(ctx)
+		hy2RuntimeSupported = probeHY2Runtime(ctx)
+		capabilities = strings.Join(capabilitiesWithHY2Runtime(capabilitiesWithHopping(agentCapabilitiesForFirewallEnvironment(firewallEnvironment), hoppingCapabilities), hy2RuntimeSupported), ",")
+	}
+	header.Set("X-VPS-Panel-Agent-Implementation", implementation)
 	header.Set("X-VPS-Panel-Agent-Capabilities", capabilities)
 	connection, response, err := dialAgentWebSocket(
 		ctx,
@@ -471,7 +501,7 @@ func connectAgentOnce(ctx context.Context, value config, configSync *configSynch
 	defer connection.CloseNow()
 	connection.SetReadLimit(64 << 10)
 
-	log.Printf("vps-panel-agent %s connected for server %d", agentVersion, value.ServerID)
+	log.Printf("%s %s connected for server %d", implementation, agentVersion, value.ServerID)
 	message := collectSystemInfo()
 	detectionContext, cancelDetection := context.WithTimeout(ctx, publicIPv4RequestTimeout)
 	message.PublicIPv4 = publicIPv4.current(detectionContext)
@@ -486,15 +516,41 @@ func connectAgentOnce(ctx context.Context, value config, configSync *configSynch
 		return true, false
 	}
 	metricsCollector := newAgentMetrics()
-	trafficReporter := newClientTrafficReporter(value, &http.Client{Timeout: 10 * time.Second})
 	connectionContext, cancelConnection := context.WithCancel(ctx)
 	defer cancelConnection()
-	probes := newProbeManager(connectionContext)
-	defer probes.close()
-	probeTasks := make(chan monitor.DesiredTasks, 1)
+	var (
+		trafficReporter      *clientTrafficReporter
+		probes               *probeManager
+		probeResults         <-chan completedProbe
+		probeTasks           chan monitor.DesiredTasks
+		diagnosticRequested  chan string
+		capabilityTick       <-chan time.Time
+		certificateTick      <-chan time.Time
+		chinaPrefixesTick    <-chan time.Time
+		clientTrafficTick    <-chan time.Time
+	)
+	if !lite {
+		trafficReporter = newClientTrafficReporter(value, &http.Client{Timeout: 10 * time.Second})
+		probes = newProbeManager(connectionContext)
+		defer probes.close()
+		probeResults = probes.results
+		probeTasks = make(chan monitor.DesiredTasks, 1)
+		diagnosticRequested = make(chan string, 1)
+		capabilityTicker := time.NewTicker(5 * time.Minute)
+		defer capabilityTicker.Stop()
+		capabilityTick = capabilityTicker.C
+		certificateTicker := time.NewTicker(12 * time.Hour)
+		defer certificateTicker.Stop()
+		certificateTick = certificateTicker.C
+		chinaPrefixesTicker := time.NewTicker(12 * time.Hour)
+		defer chinaPrefixesTicker.Stop()
+		chinaPrefixesTick = chinaPrefixesTicker.C
+		clientTrafficTicker := time.NewTicker(agentClientTrafficInterval)
+		defer clientTrafficTicker.Stop()
+		clientTrafficTick = clientTrafficTicker.C
+	}
 	configChanged := make(chan struct{}, 1)
 	upgradeRequested := make(chan string, 1)
-	diagnosticRequested := make(chan string, 1)
 	diagnosticFinished := make(chan diagnostic.Result, 1)
 	diagnosticInProgress := false
 	upgradeFinished := make(chan error, 1)
@@ -528,14 +584,6 @@ func connectAgentOnce(ctx context.Context, value config, configSync *configSynch
 	defer metricsTicker.Stop()
 	configTicker := time.NewTicker(agentConfigPollInterval)
 	defer configTicker.Stop()
-	capabilityTicker := time.NewTicker(5 * time.Minute)
-	defer capabilityTicker.Stop()
-	certificateTicker := time.NewTicker(12 * time.Hour)
-	defer certificateTicker.Stop()
-	chinaPrefixesTicker := time.NewTicker(12 * time.Hour)
-	defer chinaPrefixesTicker.Stop()
-	clientTrafficTicker := time.NewTicker(agentClientTrafficInterval)
-	defer clientTrafficTicker.Stop()
 	publicIPv4Ticker := time.NewTicker(publicIPv4RefreshInterval)
 	defer publicIPv4Ticker.Stop()
 	for {
@@ -545,7 +593,7 @@ func connectAgentOnce(ctx context.Context, value config, configSync *configSynch
 			return true, false
 		case <-disconnected:
 			return true, false
-		case <-capabilityTicker.C:
+		case <-capabilityTick:
 			if probeChinaFirewall(connectionContext, newChinaInboundFirewall()) != firewallEnvironment || newHY2HoppingManager().probe(connectionContext) != hoppingCapabilities || probeHY2Runtime(connectionContext) != hy2RuntimeSupported {
 				configSync.capabilitiesChanged()
 				log.Print("Agent capability changed; reconnecting to report the current environment")
@@ -556,7 +604,7 @@ func connectAgentOnce(ctx context.Context, value config, configSync *configSynch
 				log.Printf("reject probe task list: %v", err)
 				return true, false
 			}
-		case completed := <-probes.results:
+		case completed := <-probeResults:
 			if !probes.current(completed) {
 				continue
 			}
@@ -619,7 +667,7 @@ func connectAgentOnce(ctx context.Context, value config, configSync *configSynch
 			}
 		case <-configTicker.C:
 			startConfigSync()
-		case <-certificateTicker.C:
+		case <-certificateTick:
 			if renewalInProgress {
 				continue
 			}
@@ -634,7 +682,7 @@ func connectAgentOnce(ctx context.Context, value config, configSync *configSynch
 			if err != nil && ctx.Err() == nil {
 				log.Printf("renew managed certificates: %v", err)
 			}
-		case <-chinaPrefixesTicker.C:
+		case <-chinaPrefixesTick:
 			if chinaRefreshInProgress {
 				continue
 			}
@@ -649,7 +697,7 @@ func connectAgentOnce(ctx context.Context, value config, configSync *configSynch
 			if err != nil && ctx.Err() == nil {
 				log.Printf("refresh China inbound prefixes: %v", err)
 			}
-		case <-clientTrafficTicker.C:
+		case <-clientTrafficTick:
 			trafficContext, cancel := context.WithTimeout(ctx, 10*time.Second)
 			err := reportClientTrafficIfIdle(trafficContext, configSync, trafficReporter)
 			cancel()
@@ -677,8 +725,6 @@ func connectAgentOnce(ctx context.Context, value config, configSync *configSynch
 			if err != nil {
 				return true, false
 			}
-			// Keep the previous binary until the upgraded service is stably connected.
-			os.Remove(filepath.Join(agentManagedDir, ".agent-migration-backup"))
 		case <-metricsTicker.C:
 			metrics, ok := collectAgentMetrics(metricsCollector)
 			if !ok {
@@ -734,6 +780,9 @@ func readPanelMessages(
 		}
 		switch notification.Type {
 		case "probe_tasks":
+			if probeTasks == nil {
+				continue
+			}
 			var tasks monitor.DesiredTasks
 			if json.Unmarshal(message, &tasks) != nil {
 				return errors.New("Panel sent an invalid probe list")
@@ -762,6 +811,9 @@ func readPanelMessages(
 			default:
 			}
 		case "diagnostic_request":
+			if diagnosticRequested == nil {
+				continue
+			}
 			var request diagnostic.Request
 			if json.Unmarshal(message, &request) != nil || !diagnostic.ValidRequestID(request.RequestID) {
 				return errors.New("Panel sent an invalid WebSocket message")

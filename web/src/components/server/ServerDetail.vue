@@ -4,6 +4,7 @@ import {
   computed,
   ref,
   toRefs,
+  watch,
 } from 'vue'
 import {
   NModal,
@@ -14,6 +15,8 @@ import {
   NEmpty,
   NDrawer,
   NDrawerContent,
+  NRadioGroup,
+  NRadioButton,
   NSpin,
   NSwitch,
   NTag,
@@ -28,6 +31,8 @@ import type {
 import {
   agentAPILabel,
   agentCapabilities,
+  agentInstallCommandForVariant,
+  type AgentInstallVariant,
   chinaInboundApplyState,
   chinaInboundSupported,
   chinaInboundUnsupportedReason,
@@ -118,6 +123,15 @@ const {
 } = toRefs(props.model)
 
 const diagnosticsSupported = computed(() => selectedServer.value !== null && agentSupportsCapability(selectedServer.value, agentCapabilities.diagnosticsV1))
+const agentInstallVariant = ref<AgentInstallVariant>('standard')
+watch(createdServer, (value) => {
+  agentInstallVariant.value = value?.server.agent_implementation === 'vps-panel-agent-lite' ? 'lite' : 'standard'
+}, { immediate: true })
+const agentInstallCommand = computed(() => (
+  createdServer.value
+    ? agentInstallCommandForVariant(createdServer.value.agent_installation_command, agentInstallVariant.value)
+    : ''
+))
 const outboundPreferenceSupported = computed(() => selectedServer.value !== null && agentSupportsCapability(selectedServer.value, agentCapabilities.outboundPreference))
 const serverReadOnly = computed(() => selectedServer.value === null || !!selectedServer.value.archived_at || !!selectedServer.value.decommission_status)
 const chinaInboundState = computed(() => selectedServer.value ? chinaInboundApplyState(selectedServer.value) : null)
@@ -443,15 +457,20 @@ function diagnosticCheckMeta(check: DiagnosticCheck) {
                 </div>
               </dl>
               <div class="secret-field">
+                <strong>Agent 版本</strong>
+                <n-radio-group v-model:value="agentInstallVariant" size="small">
+                  <n-radio-button value="standard">标准版</n-radio-button>
+                  <n-radio-button value="lite">Agent Lite</n-radio-button>
+                </n-radio-group>
                 <strong>Agent 安装命令</strong>
                 <n-input
-                  :value="createdServer.agent_installation_command"
+                  :value="agentInstallCommand"
                   readonly
                 />
                 <n-button
                   size="small"
                   secondary
-                  @click="copyAgentCommand(createdServer.agent_installation_command)"
+                  @click="copyAgentCommand(agentInstallCommand)"
                 >
                   {{ copiedCommand ? '已复制' : '复制命令' }}
                 </n-button>

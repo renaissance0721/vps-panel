@@ -57,7 +57,7 @@ func mcpAgentDiagnostics(v serverstore.Server, panelVersion string) map[string]a
 	if v.AgentVersion != "" && !agentcontrol.CanSelfUpgrade(v.AgentImplementation, v.AgentAPIVersion, v.AgentCapabilities) {
 		issues = append(issues, "self_upgrade_unsupported")
 	}
-	if v.AgentImplementation != "" && v.AgentImplementation != agentcontrol.OfficialImplementation {
+	if v.AgentImplementation != "" && !agentcontrol.IsOfficialImplementation(v.AgentImplementation) {
 		issues = append(issues, "self_upgrade_unsupported_implementation")
 	}
 	if v.AgentAPIVersion != 0 && v.AgentAPIVersion != agentcontrol.CurrentAPIVersion {

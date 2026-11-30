@@ -18,7 +18,7 @@ func IsFormalReleaseVersion(value string) bool {
 }
 
 func AgentVersionStatusForMetadata(metadata Metadata, panelVersion string) string {
-	if metadata.APIVersion == CurrentAPIVersion && metadata.Implementation != OfficialImplementation {
+	if metadata.APIVersion == CurrentAPIVersion && !IsOfficialImplementation(metadata.Implementation) {
 		return AgentVersionNotApplicable
 	}
 	return AgentVersionStatus(metadata.Version, panelVersion)

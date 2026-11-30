@@ -4,7 +4,7 @@ Agent API v1 adds explicit implementation identity, protocol version, and capabi
 
 ## Identity and versions
 
-- `implementation` identifies the software, for example `vps-panel-agent` or `io.github.matthewlu070111.boardray`.
+- `implementation` identifies the software, for example `vps-panel-agent`, `vps-panel-agent-lite`, or `io.github.matthewlu070111.boardray`.
 - `version` is that implementation's release version, for example `v0.4.2`.
 - `api_version` is the Panel/Agent protocol version. This document defines version `1`.
 
@@ -108,7 +108,7 @@ For an Xray-to-Sing-box migration or confirmed rollback, an Agent may attach `fi
 
 Each Sing-box proxy has `protocol: "hysteria2"`, `listen`, `port`, `security: "tls"`, `server_name`, `tls`, `clients`, and `hysteria2` fields. `hysteria2` contains optional non-negative `up_mbps` / `down_mbps` and `obfs_password`; a nonempty password enables Salamander. Each enabled client carries its own `id` and `password`. A proxy without enabled clients is omitted so it cannot become an unauthenticated inbound. The Agent must not log client passwords, obfuscation passwords, or TLS private keys. Sing-box clients do not report traffic counters through the Xray traffic protocol.
 
-Official automatic upgrade is available to an identified v1 Agent only when `implementation` is `vps-panel-agent` and `self_upgrade` is declared. A third-party Agent never receives the official `agent_upgrade` message, regardless of its version string.
+Official automatic upgrade is available to an identified v1 Agent only when `implementation` is `vps-panel-agent` or `vps-panel-agent-lite` and `self_upgrade` is declared. A third-party Agent never receives the official `agent_upgrade` message, regardless of its version string.
 
 ## Managed cleanup and decommission
 

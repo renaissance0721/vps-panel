@@ -204,7 +204,7 @@ function onAfterLeave() {
                 <span>续费周期</span>
                 <n-select v-model:value="createServerRenewalPeriod" :options="renewalPeriodOptions" :disabled="submitting" />
               </label>
-              <div class="switch-field">
+              <div class="switch-field server-renewal-switch">
                 <span>自动续费</span>
                 <n-switch
                   v-model:value="createServerAutoRenew"
@@ -352,5 +352,13 @@ function onAfterLeave() {
   display: grid;
   gap: 14px;
   margin-top: 14px;
+}
+
+.server-renewal-switch {
+  align-self: end;
+  min-height: 34px;
+  box-sizing: border-box;
+  padding-top: 0;
+  padding-bottom: 0;
 }
 </style>

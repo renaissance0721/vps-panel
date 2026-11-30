@@ -43,9 +43,20 @@ func TestSelfUpgradeIdentityBoundary(t *testing.T) {
 	if !CanSelfUpgrade(OfficialImplementation, CurrentAPIVersion, []string{CapabilitySelfUpgrade}) {
 		t.Fatal("official Agent with self_upgrade was rejected")
 	}
+	if !CanSelfUpgrade(OfficialLiteImplementation, CurrentAPIVersion, []string{CapabilitySelfUpgrade}) {
+		t.Fatal("official Agent Lite with self_upgrade was rejected")
+	}
 	if CanSelfUpgrade("io.github.matthewlu070111.boardray", CurrentAPIVersion, []string{CapabilitySelfUpgrade}) ||
-		CanSelfUpgrade(OfficialImplementation, CurrentAPIVersion, []string{CapabilityMetrics}) {
+		CanSelfUpgrade(OfficialImplementation, CurrentAPIVersion, []string{CapabilityMetrics}) ||
+		CanSelfUpgrade(OfficialLiteImplementation, CurrentAPIVersion, []string{CapabilityMetrics}) {
 		t.Fatal("identified Agent crossed the self-upgrade boundary")
+	}
+	if status := AgentVersionStatusForMetadata(Metadata{
+		Implementation: OfficialLiteImplementation,
+		Version:        "v0.1.0",
+		APIVersion:     CurrentAPIVersion,
+	}, "v0.2.0"); status != AgentVersionUpgradeAvailable {
+		t.Fatalf("official Agent Lite version status = %q", status)
 	}
 	if err := ValidateImplementationMatch("third.party", OfficialImplementation); !errors.Is(err, ErrAgentImplementationMismatch) {
 		t.Fatalf("implementation switch error = %v", err)

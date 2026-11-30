@@ -1178,3 +1178,75 @@ func serveTestAgentConfig(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 }
+
+func TestRegisterAgentLiteDeclaresLiteImplementationAndCapabilities(t *testing.T) {
+	var received registrationRequest
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&received); err != nil {
+			t.Errorf("decode registration request: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"agent_id":2,"server_id":9,"agent_token":"lite-token"}`))
+	}))
+	defer server.Close()
+
+	configPath := filepath.Join(t.TempDir(), "agent", "config.json")
+	if _, err := registerAgentWithMode(t.Context(), server.Client(), server.URL, "enroll-lite", configPath, true); err != nil {
+		t.Fatalf("register Agent Lite: %v", err)
+	}
+	if received.AgentImplementation != agentcontrol.OfficialLiteImplementation || received.AgentAPIVersion != agentcontrol.CurrentAPIVersion {
+		t.Fatalf("unexpected Lite metadata = %+v", received)
+	}
+	for _, want := range agentLiteCapabilities {
+		if !slices.Contains(received.AgentCapabilities, want) {
+			t.Fatalf("missing Lite capability %q in %v", want, received.AgentCapabilities)
+		}
+	}
+	for _, unwanted := range []string{
+		agentcontrol.CapabilityProxyVLESSACME,
+		agentcontrol.CapabilityProxyHysteria2,
+		agentcontrol.CapabilityClientTraffic,
+		agentcontrol.CapabilityDiagnosticsV1,
+		agentcontrol.CapabilityFirewallCNBlock,
+		agentcontrol.CapabilitySelfDecommission,
+		"probe.tcp",
+		"probe.icmp",
+	} {
+		if slices.Contains(received.AgentCapabilities, unwanted) {
+			t.Fatalf("unexpected capability %q in Lite registration %v", unwanted, received.AgentCapabilities)
+		}
+	}
+}
+
+func TestValidateLiteDesiredStateRejectsUnsupportedFeatures(t *testing.T) {
+	supported := desiredState{
+		Version: 1,
+		Xray: desiredXrayState{
+			Enabled:            true,
+			OutboundPreference: "ipv4",
+			Proxies: []desiredProxy{
+				{ID: 1, Protocol: "vless", Security: "reality"},
+				{ID: 2, Protocol: "vless", Security: "tls", TLS: &desiredTLS{Mode: "manual"}},
+				{ID: 3, Protocol: "shadowsocks"},
+			},
+		},
+		Realm: desiredRealmState{Enabled: true},
+	}
+	if err := validateLiteDesiredState(supported); err != nil {
+		t.Fatalf("supported Lite desired state rejected: %v", err)
+	}
+
+	unsupported := []desiredState{
+		{Version: 2, BlockChinaInbound: true},
+		{Version: 3, Singbox: &desiredSingboxState{Enabled: true}},
+		{Version: 4, Xray: desiredXrayState{Enabled: true, Proxies: []desiredProxy{{ID: 1, Protocol: "hysteria2"}}}},
+		{Version: 5, Xray: desiredXrayState{Enabled: true, Proxies: []desiredProxy{{ID: 1, Protocol: "vless", Security: "tls", TLS: &desiredTLS{Mode: "acme"}}}}},
+	}
+	for _, state := range unsupported {
+		if err := validateLiteDesiredState(state); !errors.Is(err, errUnsupportedManagedConfig) {
+			t.Fatalf("state version %d error = %v, want %v", state.Version, err, errUnsupportedManagedConfig)
+		}
+	}
+}

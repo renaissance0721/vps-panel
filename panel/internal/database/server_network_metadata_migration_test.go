@@ -58,6 +58,7 @@ func TestServerNetworkMetadataMigrationPreservesData(t *testing.T) {
 		`ALTER TABLE server_system_info DROP COLUMN country_ip`,
 		`ALTER TABLE server_system_info DROP COLUMN country_lookup_at`,
 		`ALTER TABLE servers DROP COLUMN country_override_code`,
+		`ALTER TABLE servers DROP COLUMN vendor`,
 		`ALTER TABLE personal_subscription_nodes DROP COLUMN dialer_proxy`,
 		`DELETE FROM schema_migrations WHERE version >= 30`,
 	} {
@@ -86,7 +87,13 @@ func TestServerNetworkMetadataMigrationPreservesData(t *testing.T) {
 				if err := rows.Scan(dest...); err != nil {
 					t.Fatal(err)
 				}
-				if table == "servers" && columns[len(columns)-1] == "country_override_code" {
+				if table == "servers" && len(values) > 0 && columns[len(values)-1] == "vendor" {
+					if values[len(values)-1] != "" {
+						t.Fatal("historical vendor should remain empty")
+					}
+					values = values[:len(values)-1]
+				}
+				if table == "servers" && len(values) > 0 && columns[len(values)-1] == "country_override_code" {
 					if values[len(values)-1] != nil {
 						t.Fatal("historical country override should remain NULL")
 					}

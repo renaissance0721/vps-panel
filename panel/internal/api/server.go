@@ -93,7 +93,7 @@ func (s *server) createServer(w http.ResponseWriter, r *http.Request, user auth.
 	// Keep inheritance ordered with probe PATCH's read/replace of assignments.
 	s.probeMu.Lock()
 	created, err := s.servers.CreateWithSettings(r.Context(), serverstore.CreateServerInput{
-		Name: request.Name, BoundDomainIPv4: request.BoundDomainIPv4, BoundDomainIPv6: request.BoundDomainIPv6,
+		Name: request.Name, Vendor: request.Vendor, BoundDomainIPv4: request.BoundDomainIPv4, BoundDomainIPv6: request.BoundDomainIPv6,
 		BandwidthMbps: request.BandwidthMbps, NetworkStack: request.NetworkStack,
 		Visibility: request.Visibility, UserIDs: request.UserIDs, CreatorID: user.ID,
 		ExpiresAt: expiresAt, RenewalPeriodMonths: renewalPeriod, AutoRenew: request.AutoRenew,
@@ -210,6 +210,7 @@ func (s *server) updateServerExpiration(w http.ResponseWriter, r *http.Request, 
 	hasRenewalSettings := hasExpiration || hasRenewalPeriod || hasAutoRenew
 	hasCountryOverride := len(request.CountryOverrideCode) != 0
 	hasName := request.Name != nil
+	hasVendor := request.Vendor != nil
 	hasNetworkMetadata := len(request.BandwidthMbps) != 0 || len(request.NetworkStack) != 0
 	hasBoundDomain := request.BoundDomainIPv4 != nil || request.BoundDomainIPv6 != nil
 	hasOwner := len(request.OwnerUserID) != 0
@@ -218,7 +219,7 @@ func (s *server) updateServerExpiration(w http.ResponseWriter, r *http.Request, 
 	hasAnyTraffic := len(request.MonthlyTrafficLimitBytes) != 0 || request.TrafficCountMode != nil ||
 		request.TrafficResetDay != nil || request.TrafficResetTime != nil
 	settingCount := 0
-	for _, present := range []bool{hasName, hasCountryOverride, hasNetworkMetadata, hasBoundDomain, hasOwner, hasRenewalSettings, hasAnyTraffic, hasOutboundPreference, hasBlockChinaInbound} {
+	for _, present := range []bool{hasName, hasVendor, hasCountryOverride, hasNetworkMetadata, hasBoundDomain, hasOwner, hasRenewalSettings, hasAnyTraffic, hasOutboundPreference, hasBlockChinaInbound} {
 		if present {
 			settingCount++
 		}
@@ -272,6 +273,16 @@ func (s *server) updateServerExpiration(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		s.recordAudit(r, user, "server.update", "server", id, "更新服务器名称")
+		writeJSON(w, http.StatusOK, map[string]any{"server": toServerResponse(updated, s.panelVersion)})
+		return
+	}
+	if hasVendor {
+		updated, err := s.servers.UpdateVendor(r.Context(), id, *request.Vendor)
+		if err != nil {
+			writeServerError(w, err)
+			return
+		}
+		s.recordAudit(r, user, "server.update", "server", id, "更新服务器商家")
 		writeJSON(w, http.StatusOK, map[string]any{"server": toServerResponse(updated, s.panelVersion)})
 		return
 	}
@@ -588,6 +599,8 @@ func writeServerError(w http.ResponseWriter, err error) {
 		writeMonitorError(w, err)
 	case errors.Is(err, serverstore.ErrInvalidName):
 		writeError(w, http.StatusBadRequest, "服务器名称不能为空且不能超过 100 个字符")
+	case errors.Is(err, serverstore.ErrInvalidVendor):
+		writeError(w, http.StatusBadRequest, "服务器商家名称不能超过 60 个字符")
 	case errors.Is(err, serverstore.ErrInvalidBandwidth):
 		writeError(w, http.StatusBadRequest, "带宽必须为 1–10000000 Mbps 的整数或留空")
 	case errors.Is(err, serverstore.ErrInvalidCountryOverride):

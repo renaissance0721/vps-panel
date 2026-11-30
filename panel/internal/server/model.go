@@ -25,6 +25,7 @@ const (
 	TrafficSingle           = "single"
 	TrafficBidirectional    = "bidirectional"
 	maxNameLength           = 100
+	maxVendorLength         = 60
 	maxIPAddresses          = 16
 	defaultTrafficResetDay  = 1
 	defaultTrafficResetTime = "00:00"
@@ -32,6 +33,7 @@ const (
 
 var (
 	ErrInvalidName               = errors.New("server name must be 1-100 characters")
+	ErrInvalidVendor             = errors.New("server vendor must be at most 60 characters")
 	ErrInvalidBandwidth          = errors.New("server bandwidth must be 1-10000000 Mbps")
 	ErrInvalidCountryOverride    = errors.New("invalid server country override")
 	ErrInvalidNetworkStack       = errors.New("invalid server network stack")
@@ -56,6 +58,7 @@ var (
 type Server struct {
 	ID                              int64
 	Name                            string
+	Vendor                          string
 	BandwidthMbps                   *int64
 	CountryOverrideCode             *string
 	NetworkStack                    *string
@@ -131,6 +134,7 @@ type ConfigMutation struct {
 
 type CreateServerInput struct {
 	Name                     string
+	Vendor                   string
 	BandwidthMbps            *int64
 	NetworkStack             *string
 	BoundDomainIPv4          string

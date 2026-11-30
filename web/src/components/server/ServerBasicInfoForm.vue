@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ErrorDialog from '../ErrorDialog.vue'
-import { h, toRefs, watch } from 'vue'
+import { computed, h, toRefs, watch } from 'vue'
 import { NAlert, NButton, NCard, NInput, NInputNumber, NModal, NSelect, NSwitch } from 'naive-ui'
 import CountryFlag from '../common/CountryFlag.vue'
 import { countryOptions, filterCountry } from '../../country'
@@ -8,6 +8,7 @@ import type { SelectOption } from 'naive-ui'
 import type { ServersViewState } from '../../composables/useServers'
 import { userRoleLabel } from '../../format'
 import { networkStackOptions, renewalPeriodOptions, serverIPv6State, serverIPv6StatusMessage } from '../../server'
+import { formatServerName } from '../../serverNaming'
 
 const props = defineProps<{
   model: Pick<ServersViewState,
@@ -16,6 +17,9 @@ const props = defineProps<{
     | 'submitting'
 	| 'selectedServer'
     | 'nameInput'
+    | 'vendorInput'
+    | 'serverNamingTemplate'
+    | 'applyBasicInfoGeneratedName'
     | 'countryOverrideCodeInput'
     | 'bandwidthMbpsInput'
     | 'networkStackInput'
@@ -40,7 +44,11 @@ const {
   basicInfoModalOpen,
   basicInfoFormError,
   submitting,
+  selectedServer,
   nameInput,
+  vendorInput,
+  serverNamingTemplate,
+  applyBasicInfoGeneratedName,
   countryOverrideCodeInput,
   bandwidthMbpsInput,
   networkStackInput,
@@ -61,6 +69,13 @@ const {
 } = toRefs(props.model)
 
 const regionOptions = [{ label: '自动识别（根据公网 IP）', value: '' }, ...countryOptions]
+const generatedNamePreview = computed(() => (
+  formatServerName(
+    serverNamingTemplate.value,
+    countryOverrideCodeInput.value || selectedServer.value?.system_info?.country_code || null,
+    vendorInput.value,
+  )
+))
 
 function renderCountryLabel(option: SelectOption) {
   return h('span', { style: 'display: inline-flex; align-items: center; gap: 6px' }, [
@@ -89,7 +104,25 @@ watch(expirationInput, (value) => {
       <form class="basic-info-form" @submit.prevent="saveBasicInfo">
         <ErrorDialog v-model:message="basicInfoFormError" />
 
-        <label><span>名称</span><n-input v-model:value="nameInput" maxlength="100" :disabled="submitting" /></label>
+        <label>
+          <span>名称</span>
+          <div class="basic-name-row">
+            <n-input v-model:value="nameInput" maxlength="100" :disabled="submitting" />
+            <n-button
+              secondary
+              attr-type="button"
+              :disabled="submitting || !generatedNamePreview"
+              @click="applyBasicInfoGeneratedName"
+            >
+              一键命名
+            </n-button>
+          </div>
+        </label>
+
+        <label>
+          <span>商家名字</span>
+          <n-input v-model:value="vendorInput" maxlength="60" placeholder="例如：AWS、RackNerd、DMIT" :disabled="submitting" />
+        </label>
 
         <label>
           <span>地区</span>
@@ -188,3 +221,12 @@ watch(expirationInput, (value) => {
     </n-card>
   </n-modal>
 </template>
+
+<style scoped>
+.basic-name-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+</style>

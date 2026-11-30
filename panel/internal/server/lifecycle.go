@@ -115,6 +115,31 @@ func (s *Service) UpdateName(ctx context.Context, id int64, name string) (Server
 	return s.Get(ctx, id)
 }
 
+func (s *Service) UpdateVendor(ctx context.Context, id int64, vendor string) (Server, error) {
+	vendor, err := normalizeServerVendor(vendor)
+	if err != nil {
+		return Server{}, err
+	}
+	if err := s.EnsureMutable(ctx, id); err != nil {
+		return Server{}, err
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE servers SET vendor = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL AND decommission_status = ''`, vendor, s.now().UTC().Truncate(time.Second).Unix(), id)
+	if err != nil {
+		return Server{}, fmt.Errorf("update server vendor: %w", err)
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return Server{}, err
+	}
+	if count != 1 {
+		if err := s.EnsureMutable(ctx, id); err != nil {
+			return Server{}, err
+		}
+		return Server{}, ErrNotFound
+	}
+	return s.Get(ctx, id)
+}
+
 func (s *Service) UpdateBoundDomains(ctx context.Context, id int64, boundDomainIPv4, boundDomainIPv6 *string) (Server, error) {
 	var ipv4Value, ipv6Value any
 	if boundDomainIPv4 != nil {

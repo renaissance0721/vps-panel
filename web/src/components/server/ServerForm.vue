@@ -75,90 +75,89 @@ function onAfterLeave() {
       <form class="server-create-form" @submit.prevent="createServerRecord">
         <ErrorDialog v-model:message="createServerFormError" />
 
-        <fieldset class="server-create-section">
+        <fieldset class="server-create-section server-create-primary">
           <legend>基本信息</legend>
-          <div class="server-create-quick-grid">
-            <label>
-              <span>商家名字</span>
-              <n-input v-model:value="createServerVendor" maxlength="60" placeholder="例如：AWS、RackNerd、DMIT" :disabled="submitting" />
-            </label>
-            <label>
-              <span>地区</span>
-              <n-select
-                v-model:value="createServerCountryCode"
-                filterable
-                clearable
-                :options="countryOptions"
-                :filter="filterCountry"
-                placeholder="选择地区（留空自动识别）"
-                :disabled="submitting"
-              />
-            </label>
-          </div>
-
           <label>
-            <div class="server-name-label-row">
-              <span>名称</span>
-              <div class="server-name-actions">
-                <n-button
-                  size="tiny"
-                  secondary
-                  attr-type="button"
-                  :disabled="submitting || !generatedNamePreview"
-                  @click="applyGeneratedServerName"
-                >
-                  一键命名{{ generatedNamePreview ? `（${generatedNamePreview}）` : '' }}
-                </n-button>
-                <n-button
-                  size="tiny"
-                  quaternary
-                  attr-type="button"
-                  :disabled="submitting"
-                  @click="namingRuleOpen = !namingRuleOpen"
-                >
-                  {{ namingRuleOpen ? '收起规则' : '命名规则' }}
-                </n-button>
-              </div>
-            </div>
-            <n-input
-              v-model:value="createServerName"
-              maxlength="100"
-              :placeholder="generatedNamePreview ? `留空将自动命名为：${generatedNamePreview}` : '可直接输入自定义名称，或填写商家/地区后一键命名'"
+            <span>商家名字</span>
+            <n-input v-model:value="createServerVendor" maxlength="60" placeholder="例如：AWS、RackNerd、DMIT" :disabled="submitting" />
+          </label>
+          <label>
+            <span>地区</span>
+            <n-select
+              v-model:value="createServerCountryCode"
+              filterable
+              clearable
+              :options="countryOptions"
+              :filter="filterCountry"
+              placeholder="选择地区（留空自动识别）"
               :disabled="submitting"
             />
           </label>
 
-          <div v-if="namingRuleOpen" class="naming-rule-panel">
-            <label>
-              <span>自定义命名规则</span>
+          <div class="server-name-field">
+            <div class="server-name-header">
+              <span class="server-field-label">名称</span>
+              <n-button
+                size="tiny"
+                quaternary
+                type="primary"
+                attr-type="button"
+                :disabled="submitting"
+                @click="namingRuleOpen = !namingRuleOpen"
+              >
+                {{ namingRuleOpen ? '收起规则' : '命名规则' }}
+              </n-button>
+            </div>
+            <div class="server-name-input-row">
+              <n-input
+                v-model:value="createServerName"
+                maxlength="100"
+                :placeholder="generatedNamePreview ? `留空将自动命名为：${generatedNamePreview}` : '输入自定义名称，或填写商家/地区后一键命名'"
+                :disabled="submitting"
+              />
+              <n-button
+                secondary
+                attr-type="button"
+                :disabled="submitting || !generatedNamePreview"
+                @click="applyGeneratedServerName"
+              >
+                一键命名
+              </n-button>
+            </div>
+            <div v-if="namingRuleOpen" class="naming-rule-panel">
+              <div class="naming-rule-header">
+                <span class="naming-rule-title">自定义命名规则</span>
+                <span class="naming-rule-preview">预览：<strong>{{ samplePreview || '—' }}</strong></span>
+              </div>
               <n-input
                 :value="serverNamingTemplate"
+                size="small"
                 maxlength="60"
                 placeholder="{region} | {vendor}"
                 :disabled="submitting"
                 @update:value="setServerNamingTemplate"
               />
-            </label>
-            <div class="naming-rule-presets">
-              <n-button
-                v-for="preset in SERVER_NAMING_PRESETS"
-                :key="preset.template"
-                size="tiny"
-                :type="serverNamingTemplate === preset.template ? 'primary' : 'default'"
-                secondary
-                attr-type="button"
-                :disabled="submitting"
-                @click="setServerNamingTemplate(preset.template)"
-              >
-                {{ preset.label }}
-              </n-button>
+              <div class="naming-rule-presets">
+                <n-button
+                  v-for="preset in SERVER_NAMING_PRESETS"
+                  :key="preset.template"
+                  size="tiny"
+                  :type="serverNamingTemplate === preset.template ? 'primary' : 'default'"
+                  secondary
+                  attr-type="button"
+                  :disabled="submitting"
+                  @click="setServerNamingTemplate(preset.template)"
+                >
+                  {{ preset.label }}
+                </n-button>
+              </div>
+              <small class="form-help">可用变量：<code>{region}</code> 地区中文、<code>{code}</code> 地区代码、<code>{vendor}</code> 商家名。</small>
             </div>
-            <small class="form-help">可用变量：<code>{region}</code>（地区中文）、<code>{code}</code>（地区代码）、<code>{vendor}</code>（商家名）。当前预览：<strong>{{ samplePreview || '—' }}</strong></small>
           </div>
 
-          <label>
+          <label class="server-field-full">
             <span>到期日期（可选）</span>
-            <input v-model="createServerExpiration" class="date-input" type="date" :disabled="submitting" />
+            <input v-model="createServerExpiration" class="date-input server-date-input" type="date" :disabled="submitting" />
             <small class="form-help">留空表示不限；设置后按 Asia/Shanghai 当日 23:59:59 到期。</small>
           </label>
         </fieldset>
@@ -257,13 +256,52 @@ function onAfterLeave() {
 </template>
 
 <style scoped>
-.server-create-quick-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+.server-create-primary {
+  gap: 14px 12px;
 }
 
-.server-name-label-row {
+.server-name-field,
+.server-field-full {
+  grid-column: 1 / -1;
+}
+
+.server-name-field {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+
+.server-name-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.server-field-label {
+  color: #47525d;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.server-name-input-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.naming-rule-panel {
+  display: grid;
+  gap: 8px;
+  margin-top: 2px;
+  padding: 12px;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-muted);
+}
+
+.naming-rule-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -271,25 +309,29 @@ function onAfterLeave() {
   flex-wrap: wrap;
 }
 
-.server-name-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.naming-rule-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #47525d;
 }
 
-.naming-rule-panel {
-  display: grid;
-  gap: 8px;
-  padding: 12px;
-  border: 1px dashed var(--color-border);
-  border-radius: var(--radius-control);
-  background: var(--color-surface);
+.naming-rule-preview {
+  font-size: 12px;
+  color: var(--color-text-secondary);
 }
 
 .naming-rule-presets {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.server-date-input {
+  width: 100%;
+  height: 34px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  font-size: 14px;
 }
 
 .server-create-advanced {
@@ -310,11 +352,5 @@ function onAfterLeave() {
   display: grid;
   gap: 14px;
   margin-top: 14px;
-}
-
-@media (max-width: 560px) {
-  .server-create-quick-grid {
-    grid-template-columns: 1fr;
-  }
 }
 </style>

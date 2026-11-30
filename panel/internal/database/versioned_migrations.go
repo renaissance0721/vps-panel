@@ -13,7 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const LatestSchemaVersion = 53
+const LatestSchemaVersion = 54
 
 const hysteria2KernelMigrationsStatement = `CREATE TABLE IF NOT EXISTS hysteria2_kernel_migrations (
 	proxy_id INTEGER PRIMARY KEY REFERENCES proxies(id) ON DELETE CASCADE,
@@ -93,6 +93,21 @@ var migrations = []migration{
 	{version: 51, name: "hysteria2_port_hopping_conflicts", up: addHysteria2PortHoppingConflicts},
 	{version: 52, name: "hysteria2_udp_hopping_constraints", up: updateHysteria2PortHoppingConflicts},
 	{version: 53, name: "hysteria2_kernel_migrations", up: createHysteria2KernelMigrations},
+	{version: 54, name: "server_vendor", up: addServerVendor},
+}
+
+func addServerVendor(ctx context.Context, tx *sql.Tx) error {
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('servers') WHERE name = 'vendor'`).Scan(&exists); err != nil {
+		return fmt.Errorf("check server vendor column: %w", err)
+	}
+	if exists != 0 {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE servers ADD COLUMN vendor TEXT NOT NULL DEFAULT ''`); err != nil {
+		return fmt.Errorf("add server vendor: %w", err)
+	}
+	return nil
 }
 
 func createHysteria2KernelMigrations(ctx context.Context, tx *sql.Tx) error {

@@ -174,6 +174,12 @@ func snapshotUserMigrationTable(t *testing.T, db *sql.DB, table string) [][]any 
 				}
 				continue
 			}
+			if column == "vendor" {
+				if values[i] != "" {
+					t.Fatal("new vendor must start empty")
+				}
+				continue
+			}
 			if column == "shadowrocket_template_id" || column == "bandwidth_mbps" || column == "network_stack" || column == "country_override_code" {
 				if values[i] != nil {
 					t.Fatalf("new %s must default to NULL", column)

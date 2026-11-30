@@ -157,6 +157,7 @@ export function useServers(state: Ref<AuthState | null>, users: Ref<AccessUser[]
   const renewalPeriodInput = ref<RenewalPeriodMonths | 0>(0)
   const autoRenewInput = ref(false)
   const nameInput = ref('')
+  const vendorInput = ref('')
   const bandwidthMbpsInput = ref<number | null>(null)
   const networkStackInput = ref<ServerRecord['network_stack']>(null)
   const countryOverrideCodeInput = ref<string | null>(null)
@@ -338,8 +339,14 @@ export function useServers(state: Ref<AuthState | null>, users: Ref<AccessUser[]
       return
     }
     const renewalPeriod = expiration ? (createServerRenewalPeriod.value || null) : null
+    const vendor = createServerVendor.value.trim()
+    if ([...vendor].length > 60) {
+      createServerFormError.value = '商家名称不能超过 60 个字符'
+      return
+    }
     const payload: CreateServerPayload = {
       name,
+      ...(vendor ? { vendor } : {}),
       bound_domain_ipv4: createServerBoundDomainIPv4.value,
       bound_domain_ipv6: createServerBoundDomainIPv6.value,
       visibility: createServerVisibility.value,
@@ -770,6 +777,7 @@ export function useServers(state: Ref<AuthState | null>, users: Ref<AccessUser[]
   function openBasicInfoModal() {
     if (!selectedServer.value || selectedServer.value.archived_at) return
     nameInput.value = selectedServer.value.name
+    vendorInput.value = selectedServer.value.vendor ?? ''
     countryOverrideCodeInput.value = selectedServer.value.country_override_code ?? null
     bandwidthMbpsInput.value = selectedServer.value.bandwidth_mbps ?? null
     networkStackInput.value = selectedServer.value.network_stack ?? null
@@ -793,6 +801,7 @@ export function useServers(state: Ref<AuthState | null>, users: Ref<AccessUser[]
     basicInfoModalOpen.value = false
     basicInfoFormError.value = ''
     nameInput.value = ''
+    vendorInput.value = ''
     countryOverrideCodeInput.value = null
     bandwidthMbpsInput.value = null
     networkStackInput.value = null
@@ -812,9 +821,16 @@ export function useServers(state: Ref<AuthState | null>, users: Ref<AccessUser[]
     return leftSorted.length === rightSorted.length && leftSorted.every((value, index) => value === rightSorted[index])
   }
 
+  function applyBasicInfoGeneratedName() {
+    const code = countryOverrideCodeInput.value || selectedServer.value?.system_info?.country_code || null
+    const generated = formatServerName(serverNamingTemplate.value, code, vendorInput.value)
+    if (generated) nameInput.value = generated
+  }
+
   async function saveBasicInfo() {
     if (!selectedServer.value || submitting.value) return
     const name = nameInput.value.trim()
+    const vendor = vendorInput.value.trim()
     const boundDomainIPv4 = boundDomainIPv4Input.value.trim()
     const boundDomainIPv6 = boundDomainIPv6Input.value.trim()
     const bandwidthMbps = bandwidthMbpsInput.value
@@ -825,6 +841,10 @@ export function useServers(state: Ref<AuthState | null>, users: Ref<AccessUser[]
     }
     if (!name || [...name].length > 100) {
       basicInfoFormError.value = '服务器名称不能为空且不能超过 100 个字符'
+      return
+    }
+    if ([...vendor].length > 60) {
+      basicInfoFormError.value = '商家名称不能超过 60 个字符'
       return
     }
     if (boundDomainIPv6 && boundDomainIPv6 !== (selectedServer.value.bound_domain_ipv6 ?? '') &&
@@ -867,6 +887,13 @@ export function useServers(state: Ref<AuthState | null>, users: Ref<AccessUser[]
         const response = await api<{ server: ServerRecord }>(`/api/servers/${id}`, {
           method: 'PATCH',
           body: JSON.stringify({ name }),
+        })
+        current = response.server
+      }
+      if (vendor !== (current.vendor ?? '')) {
+        const response = await api<{ server: ServerRecord }>(`/api/servers/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ vendor }),
         })
         current = response.server
       }
@@ -1198,6 +1225,8 @@ export function useServers(state: Ref<AuthState | null>, users: Ref<AccessUser[]
     basicInfoModalOpen,
     basicInfoFormError,
     nameInput,
+    vendorInput,
+    applyBasicInfoGeneratedName,
     bandwidthMbpsInput,
     networkStackInput,
     countryOverrideCodeInput,

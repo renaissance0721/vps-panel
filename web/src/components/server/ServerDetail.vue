@@ -237,6 +237,7 @@ function diagnosticCheckMeta(check: DiagnosticCheck) {
                 </div>
                 <dl class="server-details server-details--compact">
                   <div><dt>名称</dt><dd>{{ selectedServer.name }}</dd></div>
+                  <div><dt>商家</dt><dd>{{ selectedServer.vendor || '未设置' }}</dd></div>
                   <div><dt>地区</dt><dd>{{ countryLabel(selectedServer) }}</dd></div>
                   <div><dt>带宽</dt><dd>{{ selectedServer.bandwidth_mbps == null ? '未设置' : `${selectedServer.bandwidth_mbps} Mbps` }}</dd></div>
                   <div><dt>网络栈</dt><dd>{{ networkStackLabel(selectedServer.network_stack) }}</dd></div>

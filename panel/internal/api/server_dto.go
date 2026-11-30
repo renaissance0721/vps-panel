@@ -15,6 +15,7 @@ var shanghaiLocation = time.FixedZone("Asia/Shanghai", 8*60*60)
 
 type createServerRequest struct {
 	Name                     string          `json:"name"`
+	Vendor                   string          `json:"vendor"`
 	BandwidthMbps            *int64          `json:"bandwidth_mbps"`
 	NetworkStack             *string         `json:"network_stack"`
 	BoundDomainIPv4          string          `json:"bound_domain_ipv4"`
@@ -37,6 +38,7 @@ type updateServerAccessRequest struct {
 
 type updateServerRequest struct {
 	Name                     *string         `json:"name"`
+	Vendor                   *string         `json:"vendor"`
 	BandwidthMbps            json.RawMessage `json:"bandwidth_mbps"`
 	NetworkStack             json.RawMessage `json:"network_stack"`
 	CountryOverrideCode      json.RawMessage `json:"country_override_code"`
@@ -61,6 +63,7 @@ type updateTrafficAdjustmentRequest struct {
 type serverResponse struct {
 	ID                              int64                          `json:"id"`
 	Name                            string                         `json:"name"`
+	Vendor                          string                         `json:"vendor"`
 	BandwidthMbps                   *int64                         `json:"bandwidth_mbps"`
 	NetworkStack                    *string                        `json:"network_stack"`
 	CountryOverrideCode             *string                        `json:"country_override_code"`
@@ -152,6 +155,7 @@ func toServerResponse(value serverstore.Server, panelVersion string) serverRespo
 	response := serverResponse{
 		ID:                              value.ID,
 		Name:                            value.Name,
+		Vendor:                          value.Vendor,
 		BandwidthMbps:                   value.BandwidthMbps,
 		NetworkStack:                    value.NetworkStack,
 		CountryOverrideCode:             value.CountryOverrideCode,

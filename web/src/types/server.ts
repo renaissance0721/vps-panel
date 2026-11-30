@@ -3,6 +3,7 @@ export type RenewalPeriodMonths = 1 | 3 | 6 | 12 | 24 | 36
 export type ServerRecord = {
   id: number
   name: string
+  vendor?: string
   country_override_code: string | null
   bandwidth_mbps: number | null
   network_stack: 'ipv4' | 'ipv6' | 'dual' | null
@@ -92,6 +93,7 @@ export type CreatedServer = {
 
 export type CreateServerPayload = {
   name: string
+  vendor?: string
   bound_domain_ipv4: string
   bound_domain_ipv6: string
   visibility: ServerRecord['visibility']

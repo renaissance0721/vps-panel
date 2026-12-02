@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { existsSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { generateMCPAgentPrompt, generateMCPConnection, quoteBash, quotePowerShell } from '../src/mcpConnection.ts'
+import { generateMCPAgentPrompt, generateMCPConnection, generateMCPTestRequest, quoteBash, quotePowerShell } from '../src/mcpConnection.ts'
 
 const endpoint = "https://example.test/a'$(printf INJECTED)/mcp"
 const token = "token'\"$() ` backtick\nnext"
@@ -200,6 +200,23 @@ test('Cursor JSON 使用环境变量插值，带令牌模式正确 JSON 转义',
   assert.equal(without.mcpServers['vps-panel'].headers.Authorization, 'Bearer ${env:VPS_PANEL_MCP_TOKEN}')
   assert.equal(withToken.mcpServers['vps-panel'].headers.Authorization, `Bearer ${token}`)
 })
+test('其他客户端提供通用 JSON 示例及不依赖特定客户端的安装提示', () => {
+  const unusualToken = 'token"\\\nvalue'
+  for (const platform of ['windows', 'unix']) {
+    const preview = JSON.parse(generateMCPConnection('other', platform, endpoint))
+    const withToken = JSON.parse(generateMCPConnection('other', platform, endpoint, unusualToken))
+    assert.equal(preview.mcpServers['vps-panel'].url, endpoint)
+    assert.equal(preview.mcpServers['vps-panel'].headers.Authorization, 'Bearer YOUR_MCP_TOKEN')
+    assert.equal(withToken.mcpServers['vps-panel'].headers.Authorization, `Bearer ${unusualToken}`)
+    const prompt = generateMCPAgentPrompt('other', platform, endpoint)
+    assert.match(prompt, /Streamable HTTP/)
+    assert.match(prompt, /仅为支持 mcpServers、url 和 headers 格式的客户端示例/)
+    assert.match(prompt, /YOUR_MCP_TOKEN 是占位符/)
+    assert.match(prompt, /不要删除或覆盖/)
+    assert.doesNotMatch(prompt, /Codex Desktop|Cursor|Antigravity|PowerShell|Bash/)
+    assert.ok(generateMCPAgentPrompt('other', platform, endpoint, unusualToken).includes(generateMCPConnection('other', platform, endpoint, unusualToken)))
+  }
+})
 test('拒绝 shell 无法表示的空字符', () => {
   assert.throws(() => quotePowerShell('x\0y'))
   assert.throws(() => quoteBash('x\0y'))
@@ -258,4 +275,15 @@ test('Bash 确认替换才移除旧配置并注册，移除失败时不注册', 
     if (removeExit === 0) assert.match(result.stdout, /CALLED:add/)
     else { assert.doesNotMatch(result.stdout, /CALLED:add/); assert.match(result.stderr, /移除原配置失败/) }
   }
+})
+
+test('通用 HTTP 测试请求使用只读 ping 和必要请求头', () => {
+  const preview = generateMCPTestRequest(endpoint)
+  assert.ok(preview.startsWith(`POST ${endpoint}\n`))
+  assert.match(preview, /Authorization: Bearer YOUR_MCP_TOKEN/)
+  assert.match(preview, /Content-Type: application\/json/)
+  assert.match(preview, /Accept: application\/json, text\/event-stream/)
+  assert.deepEqual(JSON.parse(preview.split('\n\n')[1]), { jsonrpc: '2.0', id: 1, method: 'ping' })
+  assert.match(generateMCPTestRequest(endpoint, 'test-token'), /Authorization: Bearer test-token/)
+  assert.doesNotMatch(preview, /test-token/)
 })

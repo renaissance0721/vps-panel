@@ -4,7 +4,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NInput, NModal, NPopconfirm, NSelect, NSwitch } from 'naive-ui'
 import { api } from '../api/client'
 import { mcpTools } from '../mcpTools'
-import { generateMCPAgentPrompt, generateMCPConnection, type MCPClient, type MCPPlatform } from '../mcpConnection'
+import { generateMCPAgentPrompt, generateMCPConnection, generateMCPTestRequest, type MCPClient, type MCPPlatform } from '../mcpConnection'
 
 type Token = { id: number; name: string; prefix: string; scope: string; created_at: number; expires_at: number; last_used_at: number | null; revoked_at: number | null }
 type ChangeEvent = { plan_id: string; event: string; created_at: number; server_id: number; token_name: string }
@@ -39,9 +39,10 @@ const clients: { label: string; value: MCPClient; method: string; icon: string }
   { label: 'Claude Code', value: 'claude', method: '终端命令', icon: '✺' },
   { label: 'Cursor', value: 'cursor', method: '配置文件', icon: '◈' },
   { label: 'Antigravity', value: 'antigravity', method: '配置文件', icon: '✦' },
+  { label: '其他客户端', value: 'other', method: '通用连接', icon: '⋯' },
 ]
 function isJsonClient(client: MCPClient | null) {
-  return client === 'cursor' || client === 'antigravity'
+  return client === 'cursor' || client === 'antigravity' || client === 'other'
 }
 const platformOptions = [
   { label: 'Windows PowerShell', value: 'windows' },
@@ -137,9 +138,11 @@ onUnmounted(() => { secret.value = ''; controller.abort() })
         <template v-if="selectedClient === 'codex'"><p>已有配置时先检查地址和认证方式；完成后可能需要完全退出并重启 Codex Desktop。</p><p v-if="selectedPlatform === 'windows'">命令隐藏令牌输入，并将其保存到当前 Windows 用户环境变量及 PowerShell 进程；同一用户的其他程序可能读取该变量。</p><p v-else>命令隐藏令牌输入并仅为当前终端设置环境变量；桌面应用或后续终端也需要获得该变量。</p></template>
         <template v-else-if="selectedClient === 'claude'"><p>安装后可运行 <code>claude mcp get vps-panel</code> 或在 Claude Code 中使用 <code>/mcp</code> 检查连接；同名配置请先检查作用域。</p><n-alert type="warning">Claude Code 会将 Bearer 令牌作为请求头保存到用户配置文件，请保护该文件。</n-alert></template>
         <template v-else-if="selectedClient === 'antigravity'"><p>将 JSON 的 <code>vps-panel</code> 条目合并到 <code>~/.gemini/config/mcp_config.json</code>（或在 Antigravity 的 <strong>MCP Servers</strong> 面板中编辑），保留其他配置。若使用环境变量形式，请先设置 <code>VPS_PANEL_MCP_TOKEN</code> 后刷新或重启。</p></template>
+        <template v-else-if="selectedClient === 'other'"><p>适用于支持 <strong>Streamable HTTP</strong> 和 Bearer 认证或自定义请求头的客户端。在客户端中填写 MCP 地址 <code>{{ endpoint }}</code>，认证方式选择 Bearer Token 并填写令牌；若使用自定义请求头，名称为 <code>Authorization</code>，值为 <code>Bearer 你的令牌</code>。</p><p>下方 JSON 仅适用于支持 <code>mcpServers</code>、<code>url</code> 和 <code>headers</code> 格式的客户端；请将 <code>YOUR_MCP_TOKEN</code> 替换为实际令牌，并合并到已有配置中。其他格式请按客户端说明填写。令牌保存在配置文件时请保护该文件。</p></template>
         <template v-else><p>将 JSON 的 <code>vps-panel</code> 条目合并到 <code>~/.cursor/mcp.json</code> 或项目的 <code>.cursor/mcp.json</code>，保留其他配置。先在 Cursor 的启动环境中设置 <code>VPS_PANEL_MCP_TOKEN</code>，然后完全退出并重启。</p></template>
         <div class="mcp-code"><div class="mcp-code-label">{{ isJsonClient(selectedClient) ? 'JSON 配置预览' : '命令预览' }}</div><pre aria-label="原始配置预览">{{ connection }}</pre></div>
         <div class="mcp-actions"><n-button type="primary" size="small" @click="copy(agentPrompt)">复制给 AI 的安装提示词</n-button><n-button size="small" @click="copy(connection)">{{ isJsonClient(selectedClient) ? '复制原始 MCP JSON' : '复制原始配置命令' }}</n-button></div>
+        <template v-if="selectedClient === 'other'"><p>也可以使用支持发送 HTTP 请求的工具执行下面的只读测试。收到成功的 JSON-RPC 响应表明接口和令牌可用；客户端连接及工具发现仍需单独验证。</p><div class="mcp-code"><div class="mcp-code-label">HTTP 测试请求（将占位符替换为令牌）</div><pre aria-label="HTTP 测试请求">{{ generateMCPTestRequest(endpoint) }}</pre></div><n-button size="small" @click="copy(generateMCPTestRequest(endpoint))">复制 HTTP 测试请求</n-button></template>
       </div>
     </section>
 
@@ -180,10 +183,12 @@ onUnmounted(() => { secret.value = ''; controller.abort() })
 
         <p class="mcp-result-token">{{ secret }}</p>
         <div class="mcp-code"><div class="mcp-code-label">{{ clients.find(client => client.value === creationClient)?.label }} {{ isJsonClient(creationClient) ? 'MCP JSON' : creationPlatform === 'windows' ? 'PowerShell 连接命令' : 'Bash 连接命令' }}（含令牌）</div><pre aria-label="含令牌的连接配置">{{ connectionWithToken() }}</pre></div>
+        <template v-if="creationClient === 'other'"><div class="mcp-code"><div class="mcp-code-label">HTTP 测试请求（含令牌）</div><pre aria-label="含令牌的 HTTP 测试请求">{{ generateMCPTestRequest(endpoint, secret) }}</pre></div><p>成功响应表示接口和令牌可用，客户端工具发现仍需单独验证。</p></template>
         <div class="mcp-modal-actions">
           <n-button type="primary" @click="copyConnectionWithToken">{{ isJsonClient(creationClient) ? '复制带令牌的 MCP JSON' : '复制带令牌的连接命令' }}</n-button>
           <n-button @click="copy(secret)">复制令牌</n-button>
           <n-button @click="copyAgentPromptWithToken">复制含令牌的 AI 安装提示词</n-button>
+          <n-button v-if="creationClient === 'other'" @click="copy(generateMCPTestRequest(endpoint, secret))">复制含令牌的 HTTP 测试请求</n-button>
         </div>
         <p v-if="copyStatus" role="status">{{ copyStatus }}</p>
         <p>配置针对创建时选择的客户端<span v-if="!isJsonClient(creationClient)">和终端</span>生成。复制提示词后可粘贴到 AI 对话框，助手将在具备必要执行权限时协助配置。</p>

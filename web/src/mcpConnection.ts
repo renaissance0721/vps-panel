@@ -1,4 +1,4 @@
-export type MCPClient = 'codex' | 'claude' | 'cursor' | 'antigravity'
+export type MCPClient = 'codex' | 'claude' | 'cursor' | 'antigravity' | 'other'
 export type MCPPlatform = 'windows' | 'unix'
 
 // Single-quoted literals do not interpolate shell metacharacters.
@@ -105,10 +105,24 @@ function unixCommand(client: 'codex' | 'claude', endpoint: string, token?: strin
 }
 
 export function generateMCPConnection(client: MCPClient, platform: MCPPlatform, endpoint: string, token?: string): string {
+  if (client === 'other') {
+    return JSON.stringify({ mcpServers: { 'vps-panel': { url: endpoint, headers: { Authorization: `Bearer ${token ?? 'YOUR_MCP_TOKEN'}` } } } }, null, 2)
+  }
   if (client === 'cursor' || client === 'antigravity') {
     return JSON.stringify({ mcpServers: { 'vps-panel': { url: endpoint, headers: { Authorization: `Bearer ${token === undefined ? '${env:VPS_PANEL_MCP_TOKEN}' : token}` } } } }, null, 2)
   }
   return platform === 'windows' ? windowsCommand(client, endpoint, token) : unixCommand(client, endpoint, token)
+}
+
+export function generateMCPTestRequest(endpoint: string, token?: string): string {
+  return [
+    `POST ${endpoint}`,
+    `Authorization: Bearer ${token ?? 'YOUR_MCP_TOKEN'}`,
+    'Content-Type: application/json',
+    'Accept: application/json, text/event-stream',
+    '',
+    JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
+  ].join('\n')
 }
 
 // This repair path only updates the token variable of a matching existing
@@ -187,14 +201,16 @@ export function generateMCPAgentPrompt(client: MCPClient, platform: MCPPlatform,
   // Pick a fence longer than any backticks in the generated configuration.
   const longestRun = Math.max(0, ...((config + repair).match(/`+/g) ?? []).map(run => run.length))
   const fence = '`'.repeat(Math.max(3, longestRun + 1))
-  const clientName = client === 'codex' ? 'Codex Desktop / CLI' : client === 'claude' ? 'Claude Code' : client === 'antigravity' ? 'Antigravity' : 'Cursor'
+  const clientName = client === 'codex' ? 'Codex Desktop / CLI' : client === 'claude' ? 'Claude Code' : client === 'antigravity' ? 'Antigravity' : client === 'other' ? '当前 MCP 客户端' : 'Cursor'
   const location = client === 'cursor'
     ? `将下面的 JSON 中 vps-panel 条目合并到 Cursor 的 ~/.cursor/mcp.json 或项目的 .cursor/mcp.json 的 mcpServers 中。保留其他已有 MCP 配置，不能用此 JSON 替换整个配置文件。${token === undefined ? '请确保 Cursor 进程能够读取 VPS_PANEL_MCP_TOKEN 环境变量。' : '该 JSON 会将令牌保存到配置文件，请提醒我保护该文件。'}`
     : client === 'antigravity'
       ? `将下面的 JSON 中 vps-panel 条目合并到 Antigravity 的 ~/.gemini/config/mcp_config.json（或当前 Antigravity MCP 配置文件）的 mcpServers 中。保留其他已有 MCP 配置，不能用此 JSON 替换整个配置文件。${token === undefined ? '请确保 Antigravity 进程能够读取 VPS_PANEL_MCP_TOKEN 环境变量。' : '该 JSON 会将令牌保存到配置文件，请提醒我保护该文件。'}`
-      : `在当前 ${platform === 'windows' ? 'Windows PowerShell' : 'macOS / Linux Bash'} 环境中按以下情况操作，也可以使用 ${clientName} 支持的等效配置方式。`
+      : client === 'other'
+        ? '先确认当前客户端支持 Streamable HTTP 和 Bearer 认证或自定义 Authorization 请求头，并按其实际配置方式填写地址与 Bearer 令牌。下方 JSON 仅为支持 mcpServers、url 和 headers 格式的客户端示例；保留其他已有配置。若不支持这些字段，不要强行使用，说明限制。'
+        : `在当前 ${platform === 'windows' ? 'Windows PowerShell' : 'macOS / Linux Bash'} 环境中按以下情况操作，也可以使用 ${clientName} 支持的等效配置方式。`
   const tokenInstructions = token === undefined
-    ? '此配置不包含令牌明文。请引导我在受信任的终端中输入令牌；如果无法交互输入，请说明如何安全设置所需环境变量。不要擅自查找或读取其他应用的敏感凭据。'
+    ? client === 'other' ? 'YOUR_MCP_TOKEN 是占位符，请引导我在客户端安全填写实际令牌；不要擅自查找或读取其他应用的敏感凭据。' : '此配置不包含令牌明文。请引导我在受信任的终端中输入令牌；如果无法交互输入，请说明如何安全设置所需环境变量。不要擅自查找或读取其他应用的敏感凭据。'
     : '我已授权你使用提供的令牌完成此 MCP 安装，必要时可在工具参数中使用。不要在普通回复或公开日志中打印令牌，不要提交到 Git、写入项目源码或发送给其他服务。令牌可能出现在本次 AI 对话及工具执行记录中，请如实告知。'
   const clientVerification = client === 'claude'
     ? 'Claude Code 会将 Bearer 请求头保存到用户配置文件，请提醒我保护该文件。可使用 claude mcp get vps-panel 和 /mcp 检查配置与连接。'
@@ -202,8 +218,8 @@ export function generateMCPAgentPrompt(client: MCPClient, platform: MCPPlatform,
       ? '检查 Cursor 的 MCP 设置与工具发现；如果无法编辑配置，请给我保留其他配置的手动合并步骤。'
       : client === 'antigravity'
         ? '在 Antigravity 的 MCP Servers 面板中检查连接状态与工具发现；如果无法直接编辑配置，请给我保留其他配置的手动合并步骤。'
-        : '使用 Codex 支持的方式检查注册配置；如果需要，提醒我完全退出并重启 Codex Desktop。'
-  const language = client === 'cursor' || client === 'antigravity' ? 'json' : platform === 'windows' ? 'powershell' : 'bash'
+        : client === 'other' ? '按客户端实际方式检查连接与工具发现；如果无法配置，请说明手动填写步骤和兼容性限制。' : '使用 Codex 支持的方式检查注册配置；如果需要，提醒我完全退出并重启 Codex Desktop。'
+  const language = client === 'cursor' || client === 'antigravity' || client === 'other' ? 'json' : platform === 'windows' ? 'powershell' : 'bash'
 
   return [
     `请在当前环境及可用工具权限允许的范围内，帮我为 ${clientName} 配置 VPS Panel MCP，并验证连接。`,
@@ -216,6 +232,6 @@ export function generateMCPAgentPrompt(client: MCPClient, platform: MCPPlatform,
     ...(client === 'codex' ? [`已有配置且地址、传输和认证匹配时，用以下代码复用实际变量；否则停止并说明。${platform === 'unix' ? '如缺少 python3，请用其他可用工具检查 JSON；export 仅影响当前终端，需根据桌面应用的实际启动环境安全处理持久化，不要把令牌写入 shell 历史或不受保护的文件。' : ''}\n${fence}${language}\n${repair}\n${fence}`] : []),
     `${client === 'codex' ? '仅在确认没有同名配置时使用以下首次注册配置' : '配置内容'}：\n${fence}${language}\n${config}\n${fence}`,
     clientVerification,
-    `检查配置、地址和认证变量是否可被 ${clientName} 进程读取，只报告变量是否存在，不打印变量值；再发现工具列表并调用 get_panel_info 和 list_servers。只执行只读检查，不要伪造结果或修改 VPS Panel 业务资源。只有实际调用成功才能报告连接成功；如果当前会话无法验证，请标记“已注册，但尚未完成连接验证”，并说明具体阻塞、是否需要重启或手动操作。`,
+    `${client === 'other' ? `检查配置、地址和认证是否可被 ${clientName} 使用，不打印令牌` : `检查配置、地址和认证变量是否可被 ${clientName} 进程读取，只报告变量是否存在，不打印变量值`}；再发现工具列表并调用 get_panel_info 和 list_servers。只执行只读检查，不要伪造结果或修改 VPS Panel 业务资源。只有实际调用成功才能报告连接成功；如果当前会话无法验证，请标记“已注册，但尚未完成连接验证”，并说明具体阻塞、是否需要重启或手动操作。`,
   ].join('\n\n')
 }

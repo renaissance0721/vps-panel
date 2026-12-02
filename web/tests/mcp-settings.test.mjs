@@ -216,3 +216,26 @@ test('客户端、令牌及折叠区域呈现正确的状态，窄屏样式可�
   assert.match(vue, /@media \(max-width: 520px\)/)
   assert.match(vue, /grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/)
 })
+
+test('其他客户端展示连接参数并在创建令牌后生成对应配置', async () => {
+  const selected = await mount(value => { value.loaded.value = true; value.selectedClient.value = 'other' })
+  assert.match(selected.html, /配置 其他客户端/)
+  assert.match(selected.html, /Streamable HTTP/)
+  assert.match(selected.html, /Authorization/)
+  assert.match(selected.html, /YOUR_MCP_TOKEN/)
+  assert.match(selected.html, /仅适用于支持/)
+  assert.match(selected.html, /HTTP 测试请求/)
+  assert.match(selected.html, /客户端连接及工具发现仍需单独验证/)
+  assert.doesNotMatch(selected.html, /操作系统 \/ 终端/)
+  selected.bindings.startCreate('other')
+  assert.equal(selected.bindings.name.value, '其他客户端')
+  selected.bindings.secret.value = 'one-time-secret'
+  selected.bindings.selectedClient.value = 'codex'
+  assert.equal(JSON.parse(selected.bindings.connectionWithToken()).mcpServers['vps-panel'].headers.Authorization, 'Bearer one-time-secret')
+  const result = await mount(value => { value.open.value = true; value.creationClient.value = 'other'; value.creationPlatform.value = 'windows'; value.secret.value = 'one-time-secret' })
+  assert.match(result.html, /含令牌的 HTTP 测试请求/)
+  assert.match(result.html, /Bearer one-time-secret/)
+  assert.match(result.html, /客户端工具发现仍需单独验证/)
+  selected.bindings.close()
+  assert.equal(selected.bindings.connectionWithToken(), '')
+})

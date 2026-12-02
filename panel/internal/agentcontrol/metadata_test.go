@@ -46,9 +46,13 @@ func TestSelfUpgradeIdentityBoundary(t *testing.T) {
 	if !CanSelfUpgrade(OfficialLiteImplementation, CurrentAPIVersion, []string{CapabilitySelfUpgrade}) {
 		t.Fatal("official Agent Lite with self_upgrade was rejected")
 	}
+	if !CanSelfUpgrade(OfficialProbeImplementation, CurrentAPIVersion, []string{CapabilitySelfUpgrade}) {
+		t.Fatal("official Agent Probe with self_upgrade was rejected")
+	}
 	if CanSelfUpgrade("io.github.matthewlu070111.boardray", CurrentAPIVersion, []string{CapabilitySelfUpgrade}) ||
 		CanSelfUpgrade(OfficialImplementation, CurrentAPIVersion, []string{CapabilityMetrics}) ||
-		CanSelfUpgrade(OfficialLiteImplementation, CurrentAPIVersion, []string{CapabilityMetrics}) {
+		CanSelfUpgrade(OfficialLiteImplementation, CurrentAPIVersion, []string{CapabilityMetrics}) ||
+		CanSelfUpgrade(OfficialProbeImplementation, CurrentAPIVersion, []string{CapabilityMetrics}) {
 		t.Fatal("identified Agent crossed the self-upgrade boundary")
 	}
 	if status := AgentVersionStatusForMetadata(Metadata{
@@ -57,6 +61,13 @@ func TestSelfUpgradeIdentityBoundary(t *testing.T) {
 		APIVersion:     CurrentAPIVersion,
 	}, "v0.2.0"); status != AgentVersionUpgradeAvailable {
 		t.Fatalf("official Agent Lite version status = %q", status)
+	}
+	if status := AgentVersionStatusForMetadata(Metadata{
+		Implementation: OfficialProbeImplementation,
+		Version:        "v0.1.0",
+		APIVersion:     CurrentAPIVersion,
+	}, "v0.2.0"); status != AgentVersionUpgradeAvailable {
+		t.Fatalf("official Agent Probe version status = %q", status)
 	}
 	if err := ValidateImplementationMatch("third.party", OfficialImplementation); !errors.Is(err, ErrAgentImplementationMismatch) {
 		t.Fatalf("implementation switch error = %v", err)

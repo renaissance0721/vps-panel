@@ -120,9 +120,10 @@ test('高于 Panel 的 Agent 不能展示或触发降级按钮', async () => {
   assert.doesNotMatch(source, /selectedServer\.agent_version !== panelReleaseVersion/)
 })
 
-test('Agent 身份显示区分官方、Agent Lite、BoardRay 和 Legacy', () => {
+test('Agent 身份显示区分官方、Agent Lite、探针、BoardRay 和 Legacy', () => {
   assert.equal(agentImplementationLabel('vps-panel-agent'), 'VPS Panel Agent')
   assert.equal(agentImplementationLabel('vps-panel-agent-lite'), 'VPS Panel Agent Lite')
+  assert.equal(agentImplementationLabel('vps-panel-agent-probe'), '探针')
   assert.equal(agentImplementationLabel('io.github.matthewlu070111.boardray'), 'BoardRay')
   assert.equal(agentImplementationLabel(''), '旧版 / 未声明')
   assert.equal(agentImplementationLabel('example.agent'), 'example.agent')
@@ -130,12 +131,16 @@ test('Agent 身份显示区分官方、Agent Lite、BoardRay 和 Legacy', () => 
   assert.equal(agentAPILabel(1), 'v1')
 })
 
-test('Agent 安装命令按变体切换 --variant lite', () => {
+test('Agent 安装命令按变体切换 --variant', () => {
   const base = 'curl -fsSL https://panel.example.com/install-agent.sh | sh -s -- --server https://panel.example.com --token tok --version v1.0.0'
   assert.equal(agentInstallCommandForVariant(base, 'standard'), base)
   assert.equal(agentInstallCommandForVariant(base, 'lite'), `${base} --variant lite`)
+  assert.equal(agentInstallCommandForVariant(base, 'probe'), `${base} --variant probe`)
   assert.equal(agentInstallCommandForVariant(`${base} --variant lite`, 'standard'), base)
   assert.equal(agentInstallCommandForVariant(`${base} --variant lite`, 'lite'), `${base} --variant lite`)
+  assert.equal(agentInstallCommandForVariant(`${base} --variant lite`, 'probe'), `${base} --variant probe`)
+  assert.equal(agentInstallCommandForVariant(`${base} --variant probe`, 'standard'), base)
+  assert.equal(agentInstallCommandForVariant(`${base} --variant probe`, 'probe'), `${base} --variant probe`)
 })
 
 test('Agent 升级 UI 使用服务端安全判断并展示 metadata', async () => {

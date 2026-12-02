@@ -125,7 +125,14 @@ const {
 const diagnosticsSupported = computed(() => selectedServer.value !== null && agentSupportsCapability(selectedServer.value, agentCapabilities.diagnosticsV1))
 const agentInstallVariant = ref<AgentInstallVariant>('standard')
 watch(createdServer, (value) => {
-  agentInstallVariant.value = value?.server.agent_implementation === 'vps-panel-agent-lite' ? 'lite' : 'standard'
+  const implementation = value?.server.agent_implementation
+  if (implementation === 'vps-panel-agent-lite') {
+    agentInstallVariant.value = 'lite'
+  } else if (implementation === 'vps-panel-agent-probe') {
+    agentInstallVariant.value = 'probe'
+  } else {
+    agentInstallVariant.value = 'standard'
+  }
 }, { immediate: true })
 const agentInstallCommand = computed(() => (
   createdServer.value
@@ -461,6 +468,7 @@ function diagnosticCheckMeta(check: DiagnosticCheck) {
                 <n-radio-group v-model:value="agentInstallVariant" size="small">
                   <n-radio-button value="standard">标准版</n-radio-button>
                   <n-radio-button value="lite">Agent Lite</n-radio-button>
+                  <n-radio-button value="probe">探针</n-radio-button>
                 </n-radio-group>
                 <strong>Agent 安装命令</strong>
                 <n-input

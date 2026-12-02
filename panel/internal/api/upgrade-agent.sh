@@ -47,7 +47,7 @@ prepare_alpine_dependencies() {
 }
 
 prepare_nftables_dependency() {
-  [ "${agent_variant:-standard}" != "lite" ] || return 0
+  [ "${agent_variant:-standard}" = "standard" ] || return 0
   if ! command -v nft >/dev/null 2>&1; then
     log "nftables is unavailable; install it before enabling the optional China inbound firewall."
   fi
@@ -71,6 +71,29 @@ detect_init_system() {
 
 write_systemd_service() {
   service_path=$1
+  if [ "$agent_variant" = "probe" ]; then
+    cat >"$service_path" <<EOF
+[Unit]
+Description=VPS Panel Agent Probe
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=${BINARY_PATH} --probe
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/vps-panel/agent /var/lib/vps-panel/agent /etc/systemd/system
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    return
+  fi
   if [ "$agent_variant" = "lite" ]; then
     cat >"$service_path" <<EOF
 [Unit]
@@ -118,6 +141,26 @@ EOF
 
 write_openrc_service() {
   service_path=$1
+  if [ "$agent_variant" = "probe" ]; then
+    cat >"$service_path" <<EOF
+#!/sbin/openrc-run
+
+name="VPS Panel Agent Probe"
+description="VPS Panel Agent Probe"
+supervisor="supervise-daemon"
+command="${BINARY_PATH}"
+command_args="--probe"
+respawn_delay=3
+respawn_max=0
+retry="TERM/10/KILL/5"
+umask=0077
+
+depend() {
+  need net
+}
+EOF
+    return
+  fi
   if [ "$agent_variant" = "lite" ]; then
     cat >"$service_path" <<EOF
 #!/sbin/openrc-run
@@ -218,8 +261,12 @@ for command_name in curl uname install mktemp chmod sha256sum awk tr id; do
   command -v "$command_name" >/dev/null 2>&1 || fail "required command not found: ${command_name}"
 done
 detect_init_system
-if [ -f "$service_file" ] && awk '/--lite/ { found=1 } END { exit !found }' "$service_file"; then
-  agent_variant="lite"
+if [ -f "$service_file" ]; then
+  if awk '/--probe/ { found=1 } END { exit !found }' "$service_file"; then
+    agent_variant="probe"
+  elif awk '/--lite/ { found=1 } END { exit !found }' "$service_file"; then
+    agent_variant="lite"
+  fi
 fi
 
 case "$(uname -m)" in
@@ -261,10 +308,12 @@ else
 fi
 
 install -d -m 0755 "$AGENT_DIR"
-install -d -m 0755 /opt/vps-panel/xray /opt/vps-panel/realm
 install -d -m 0700 /var/lib/vps-panel/agent
-install -d -m 0700 /etc/vps-panel/xray /etc/vps-panel/realm
-if [ "${agent_variant:-standard}" != "lite" ]; then
+if [ "${agent_variant:-standard}" != "probe" ]; then
+  install -d -m 0755 /opt/vps-panel/xray /opt/vps-panel/realm
+  install -d -m 0700 /etc/vps-panel/xray /etc/vps-panel/realm
+fi
+if [ "${agent_variant:-standard}" = "standard" ]; then
   install -d -m 0755 /opt/vps-panel/acme
   install -d -m 0700 /var/lib/vps-panel/acme
   install -d -m 0755 /opt/vps-panel/sing-box

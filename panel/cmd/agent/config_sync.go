@@ -381,6 +381,31 @@ func validateLiteDesiredState(state desiredState) error {
 	return nil
 }
 
+func newProbeConfigSynchronizer(value config, client *http.Client) *configSynchronizer {
+	return &configSynchronizer{
+		config:               value,
+		client:               client,
+		now:                  time.Now,
+		prepareSelfUninstall: prepareAgentSelfUninstall,
+		applyState: func(_ context.Context, state desiredState) error {
+			return validateProbeDesiredState(state)
+		},
+		applyDecommission: func(_ context.Context, state desiredState) error {
+			return validateProbeDesiredState(state)
+		},
+	}
+}
+
+func validateProbeDesiredState(state desiredState) error {
+	if state.BlockChinaInbound ||
+		state.Xray.Enabled || len(state.Xray.Proxies) != 0 ||
+		state.Singbox != nil || len(state.Hysteria2Migrations) != 0 ||
+		state.Realm.Enabled || len(state.Realm.Relays) != 0 {
+		return errUnsupportedManagedConfig
+	}
+	return nil
+}
+
 func hysteriaHoppingRulesForState(state desiredState) ([]hy2HoppingRule, error) {
 	var proxies []desiredProxy
 	if state.Singbox != nil {

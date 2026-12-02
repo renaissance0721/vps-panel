@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	CurrentAPIVersion          = 1
-	OfficialImplementation     = "vps-panel-agent"
-	OfficialLiteImplementation = "vps-panel-agent-lite"
+	CurrentAPIVersion           = 1
+	OfficialImplementation      = "vps-panel-agent"
+	OfficialLiteImplementation  = "vps-panel-agent-lite"
+	OfficialProbeImplementation = "vps-panel-agent-probe"
 
 	CapabilityProxyVLESSACME       = "proxy.vless.tls.acme"
 	CapabilityProxyVLESSManual     = "proxy.vless.tls.manual"
@@ -174,7 +175,9 @@ func CanSelfUpgradeConnection(implementation string, apiVersion int, capabilitie
 }
 
 func IsOfficialImplementation(implementation string) bool {
-	return implementation == OfficialImplementation || implementation == OfficialLiteImplementation
+	return implementation == OfficialImplementation ||
+		implementation == OfficialLiteImplementation ||
+		implementation == OfficialProbeImplementation
 }
 
 func canSelfUpgrade(implementation string, apiVersion int, hasSelfUpgrade bool) bool {

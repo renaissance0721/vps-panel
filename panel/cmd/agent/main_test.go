@@ -1250,3 +1250,91 @@ func TestValidateLiteDesiredStateRejectsUnsupportedFeatures(t *testing.T) {
 		}
 	}
 }
+
+func TestRegisterAgentProbeDeclaresProbeImplementationAndCapabilities(t *testing.T) {
+	var received registrationRequest
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&received); err != nil {
+			t.Errorf("decode registration request: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"agent_id":3,"server_id":10,"agent_token":"probe-token"}`))
+	}))
+	defer server.Close()
+
+	configPath := filepath.Join(t.TempDir(), "agent", "config.json")
+	if _, err := registerAgentForMode(t.Context(), server.Client(), server.URL, "enroll-probe", configPath, agentModeProbe); err != nil {
+		t.Fatalf("register Agent Probe: %v", err)
+	}
+	if received.AgentImplementation != agentcontrol.OfficialProbeImplementation || received.AgentAPIVersion != agentcontrol.CurrentAPIVersion {
+		t.Fatalf("unexpected Probe metadata = %+v", received)
+	}
+	for _, want := range agentProbeCapabilities {
+		if !slices.Contains(received.AgentCapabilities, want) {
+			t.Fatalf("missing Probe capability %q in %v", want, received.AgentCapabilities)
+		}
+	}
+	for _, unwanted := range []string{
+		agentcontrol.CapabilityProxyVLESSACME,
+		agentcontrol.CapabilityProxyVLESSManual,
+		agentcontrol.CapabilityProxyVLESSReality,
+		agentcontrol.CapabilityProxyShadowsocks,
+		agentcontrol.CapabilityProxyHysteria2,
+		agentcontrol.CapabilityRelayRealm,
+		agentcontrol.CapabilityOutboundPreference,
+		agentcontrol.CapabilityClientTraffic,
+		agentcontrol.CapabilityDiagnosticsV1,
+		agentcontrol.CapabilityFirewallCNBlock,
+		agentcontrol.CapabilityFirewallCNWhitelist,
+		agentcontrol.CapabilityComponentResults,
+	} {
+		if slices.Contains(received.AgentCapabilities, unwanted) {
+			t.Fatalf("unexpected capability %q in Probe registration %v", unwanted, received.AgentCapabilities)
+		}
+	}
+}
+
+func TestValidateProbeDesiredStateAndDecommission(t *testing.T) {
+	empty := desiredState{
+		Version: 1,
+		Xray:    desiredXrayState{Enabled: false, Purge: true},
+		Realm:   desiredRealmState{Enabled: false, Purge: true},
+	}
+	if err := validateProbeDesiredState(empty); err != nil {
+		t.Fatalf("empty Probe desired state rejected: %v", err)
+	}
+
+	decommission := desiredState{
+		Version:      2,
+		Decommission: true,
+		Xray:         desiredXrayState{Enabled: false, Purge: true},
+		Realm:        desiredRealmState{Enabled: false, Purge: true},
+	}
+	if err := validateProbeDesiredState(decommission); err != nil {
+		t.Fatalf("decommission Probe desired state rejected: %v", err)
+	}
+
+	unsupported := []desiredState{
+		{Version: 3, BlockChinaInbound: true},
+		{Version: 4, Xray: desiredXrayState{Enabled: true}},
+		{Version: 5, Xray: desiredXrayState{Proxies: []desiredProxy{{ID: 1, Protocol: "vless"}}}},
+		{Version: 6, Singbox: &desiredSingboxState{Enabled: true}},
+		{Version: 7, Realm: desiredRealmState{Enabled: true}},
+		{Version: 8, Realm: desiredRealmState{Relays: []desiredRelay{{ID: 1}}}},
+	}
+	for _, state := range unsupported {
+		if err := validateProbeDesiredState(state); !errors.Is(err, errUnsupportedManagedConfig) {
+			t.Fatalf("state version %d error = %v, want %v", state.Version, err, errUnsupportedManagedConfig)
+		}
+	}
+
+	sync := newProbeConfigSynchronizer(config{PanelURL: "https://panel.example", ServerID: 10, AgentID: 3, AgentToken: "probe-token"}, &http.Client{})
+	if sync.prepareSelfUninstall == nil {
+		t.Fatal("Probe config synchronizer missing prepareSelfUninstall")
+	}
+	if err := sync.applyDecommission(t.Context(), decommission); err != nil {
+		t.Fatalf("Probe applyDecommission error = %v", err)
+	}
+}

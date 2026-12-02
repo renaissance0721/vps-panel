@@ -37,9 +37,10 @@ var (
 	dialAgentWebSocket         = websocket.Dial
 	writeAgentHeartbeat        = sendHeartbeat
 	writeAgentMetrics          = sendMetrics
-	newAgentMetrics                = newMetricsCollector
-	newAgentConfigSynchronizer     = newConfigSynchronizer
-	newAgentLiteConfigSynchronizer = newLiteConfigSynchronizer
+	newAgentMetrics                 = newMetricsCollector
+	newAgentConfigSynchronizer      = newConfigSynchronizer
+	newAgentLiteConfigSynchronizer  = newLiteConfigSynchronizer
+	newAgentProbeConfigSynchronizer = newProbeConfigSynchronizer
 	collectAgentMetrics            = func(collector *metricsCollector) (metricsMessage, bool) {
 		return collector.collect()
 	}
@@ -72,6 +73,14 @@ var agentCapabilities = []string{
 	agentcontrol.CapabilitySelfDecommission,
 }
 
+type agentMode int
+
+const (
+	agentModeStandard agentMode = iota
+	agentModeLite
+	agentModeProbe
+)
+
 var agentLiteCapabilities = []string{
 	agentcontrol.CapabilityProxyVLESSManual,
 	agentcontrol.CapabilityProxyVLESSReality,
@@ -81,6 +90,15 @@ var agentLiteCapabilities = []string{
 	agentcontrol.CapabilityMetrics,
 	agentcontrol.CapabilitySelfUpgrade,
 	agentcontrol.CapabilityManagedRuntimePurge,
+}
+
+var agentProbeCapabilities = []string{
+	monitor.CapabilityTCP,
+	monitor.CapabilityICMP,
+	agentcontrol.CapabilityMetrics,
+	agentcontrol.CapabilitySelfUpgrade,
+	agentcontrol.CapabilityManagedRuntimePurge,
+	agentcontrol.CapabilitySelfDecommission,
 }
 
 func detectedAgentCapabilities(ctx context.Context) []string {
@@ -164,17 +182,19 @@ func run(arguments []string) error {
 	if len(arguments) == 1 && arguments[0] == "_self-uninstall" {
 		return runAgentSelfUninstall()
 	}
-	lite := false
+	mode := agentModeStandard
 	if len(arguments) == 1 && arguments[0] == "--lite" {
-		lite = true
+		mode = agentModeLite
+	} else if len(arguments) == 1 && arguments[0] == "--probe" {
+		mode = agentModeProbe
 	} else if len(arguments) != 0 {
-		return errors.New("usage: vps-panel-agent [--lite | version | register [--lite] --server URL --token TOKEN]")
+		return errors.New("usage: vps-panel-agent [--lite | --probe | version | register [--lite | --probe] --server URL --token TOKEN]")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	publicIPv4Client := newPublicIPv4HTTPClient()
 	publicIPv6Client := newPublicIPv6HTTPClient()
-	return connectAgentWithOptions(ctx, defaultConfigPath, lite, func(ctx context.Context) string {
+	return connectAgentForMode(ctx, defaultConfigPath, mode, func(ctx context.Context) string {
 		return detectPublicIPv4(ctx, publicIPv4Client, publicIPv4Endpoint)
 	}, func(ctx context.Context) string {
 		return detectPublicIPv6(ctx, publicIPv6Client, publicIPv6Endpoint)
@@ -205,22 +225,32 @@ func runRegistration(arguments []string) error {
 	serverURL := flags.String("server", "", "Panel URL")
 	enrollmentToken := flags.String("token", "", "one-time enrollment token")
 	lite := flags.Bool("lite", false, "register as VPS Panel Agent Lite")
+	probe := flags.Bool("probe", false, "register as VPS Panel Agent Probe")
 	if err := flags.Parse(arguments); err != nil {
 		return fmt.Errorf("parse registration arguments: %w", err)
 	}
 	if flags.NArg() != 0 {
 		return errors.New("unexpected registration argument")
 	}
+	if *lite && *probe {
+		return errors.New("--lite and --probe cannot be combined")
+	}
+	mode := agentModeStandard
+	if *lite {
+		mode = agentModeLite
+	} else if *probe {
+		mode = agentModeProbe
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	_, err := registerAgentWithMode(
+	_, err := registerAgentForMode(
 		ctx,
 		&http.Client{Timeout: 30 * time.Second},
 		*serverURL,
 		*enrollmentToken,
 		defaultConfigPath,
-		*lite,
+		mode,
 	)
 	if err != nil {
 		return err
@@ -236,7 +266,7 @@ func registerAgent(
 	enrollmentToken string,
 	configPath string,
 ) (config, error) {
-	return registerAgentWithMode(ctx, client, panelURL, enrollmentToken, configPath, false)
+	return registerAgentForMode(ctx, client, panelURL, enrollmentToken, configPath, agentModeStandard)
 }
 
 func registerAgentWithMode(
@@ -246,6 +276,21 @@ func registerAgentWithMode(
 	enrollmentToken string,
 	configPath string,
 	lite bool,
+) (config, error) {
+	mode := agentModeStandard
+	if lite {
+		mode = agentModeLite
+	}
+	return registerAgentForMode(ctx, client, panelURL, enrollmentToken, configPath, mode)
+}
+
+func registerAgentForMode(
+	ctx context.Context,
+	client *http.Client,
+	panelURL string,
+	enrollmentToken string,
+	configPath string,
+	mode agentMode,
 ) (config, error) {
 	panelURL, err := normalizePanelURL(panelURL)
 	if err != nil {
@@ -261,10 +306,14 @@ func registerAgentWithMode(
 
 	implementation := agentcontrol.OfficialImplementation
 	var capabilities []string
-	if lite {
+	switch mode {
+	case agentModeLite:
 		implementation = agentcontrol.OfficialLiteImplementation
 		capabilities = append([]string(nil), agentLiteCapabilities...)
-	} else {
+	case agentModeProbe:
+		implementation = agentcontrol.OfficialProbeImplementation
+		capabilities = append([]string(nil), agentProbeCapabilities...)
+	default:
 		capabilities = detectedAgentCapabilities(ctx)
 	}
 
@@ -401,14 +450,25 @@ func connectAgentWithPublicIPs(ctx context.Context, configPath string, detectIPv
 }
 
 func connectAgentWithOptions(ctx context.Context, configPath string, lite bool, detectIPv4, detectIPv6 func(context.Context) string) error {
+	mode := agentModeStandard
+	if lite {
+		mode = agentModeLite
+	}
+	return connectAgentForMode(ctx, configPath, mode, detectIPv4, detectIPv6)
+}
+
+func connectAgentForMode(ctx context.Context, configPath string, mode agentMode, detectIPv4, detectIPv6 func(context.Context) string) error {
 	value, err := readAgentConfig(configPath)
 	if err != nil {
 		return err
 	}
 	var configSync *configSynchronizer
-	if lite {
+	switch mode {
+	case agentModeLite:
 		configSync = newAgentLiteConfigSynchronizer(value, &http.Client{Timeout: 10 * time.Second})
-	} else {
+	case agentModeProbe:
+		configSync = newAgentProbeConfigSynchronizer(value, &http.Client{Timeout: 10 * time.Second})
+	default:
 		configSync = newAgentConfigSynchronizer(value, &http.Client{Timeout: 10 * time.Second})
 	}
 	publicIPv4 := &publicIPState{detect: detectIPv4}
@@ -422,7 +482,7 @@ func connectAgentWithOptions(ctx context.Context, configPath string, lite bool, 
 
 	reconnectDelay := initialReconnectDelay
 	for {
-		connected, authenticationRejected := connectAgentOnceWithMode(ctx, value, configSync, publicIPv4, publicIPv6, lite)
+		connected, authenticationRejected := connectAgentOnceForMode(ctx, value, configSync, publicIPv4, publicIPv6, mode)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -464,10 +524,18 @@ func readAgentConfig(configPath string) (config, error) {
 }
 
 func connectAgentOnce(ctx context.Context, value config, configSync *configSynchronizer, publicIPv4, publicIPv6 *publicIPState) (bool, bool) {
-	return connectAgentOnceWithMode(ctx, value, configSync, publicIPv4, publicIPv6, false)
+	return connectAgentOnceForMode(ctx, value, configSync, publicIPv4, publicIPv6, agentModeStandard)
 }
 
 func connectAgentOnceWithMode(ctx context.Context, value config, configSync *configSynchronizer, publicIPv4, publicIPv6 *publicIPState, lite bool) (bool, bool) {
+	mode := agentModeStandard
+	if lite {
+		mode = agentModeLite
+	}
+	return connectAgentOnceForMode(ctx, value, configSync, publicIPv4, publicIPv6, mode)
+}
+
+func connectAgentOnceForMode(ctx context.Context, value config, configSync *configSynchronizer, publicIPv4, publicIPv6 *publicIPState, mode agentMode) (bool, bool) {
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+value.AgentToken)
 	header.Set("X-VPS-Panel-Agent-Version", agentVersion)
@@ -479,10 +547,14 @@ func connectAgentOnceWithMode(ctx context.Context, value config, configSync *con
 		hy2RuntimeSupported bool
 		capabilities        string
 	)
-	if lite {
+	switch mode {
+	case agentModeLite:
 		implementation = agentcontrol.OfficialLiteImplementation
 		capabilities = strings.Join(agentLiteCapabilities, ",")
-	} else {
+	case agentModeProbe:
+		implementation = agentcontrol.OfficialProbeImplementation
+		capabilities = strings.Join(agentProbeCapabilities, ",")
+	default:
 		firewallEnvironment = probeChinaFirewall(ctx, newChinaInboundFirewall())
 		hoppingCapabilities = newHY2HoppingManager().probe(ctx)
 		hy2RuntimeSupported = probeHY2Runtime(ctx)
@@ -533,12 +605,14 @@ func connectAgentOnceWithMode(ctx context.Context, value config, configSync *con
 		chinaPrefixesTick    <-chan time.Time
 		clientTrafficTick    <-chan time.Time
 	)
-	if !lite {
-		trafficReporter = newClientTrafficReporter(value, &http.Client{Timeout: 10 * time.Second})
+	if mode == agentModeStandard || mode == agentModeProbe {
 		probes = newProbeManager(connectionContext)
 		defer probes.close()
 		probeResults = probes.results
 		probeTasks = make(chan monitor.DesiredTasks, 1)
+	}
+	if mode == agentModeStandard {
+		trafficReporter = newClientTrafficReporter(value, &http.Client{Timeout: 10 * time.Second})
 		diagnosticRequested = make(chan string, 1)
 		capabilityTicker := time.NewTicker(5 * time.Minute)
 		defer capabilityTicker.Stop()

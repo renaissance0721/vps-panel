@@ -254,8 +254,8 @@ test('拆分后的 Server 列表与月流量表单实际渲染到期日期和 Mo
   ]
   const list = await render('components/server/ServerList.vue', model)
   assert.match(list, /到期时间/)
-  assert.match(list, /所有者/)
-  assert.match(list, /refrain/)
+  assert.match(list, /标签/)
+  assert.doesNotMatch(list, /所有者/)
   assert.match(list, /core\.example\.com/)
   assert.equal((list.match(/server-bound-domain/g) ?? []).length, 1)
   assert.doesNotMatch(list, /未设置/)
@@ -305,7 +305,7 @@ test('Server 统一基本信息表单初始化、保存续费设置并保持列�
   const list = await render('components/server/ServerList.vue', model)
   assert.match(list, /2026-10-31/)
   assert.match(list, /月付[\s\S]*?· 自动续费/)
-  assert.equal((list.match(/<th(?:\s|>)/g) ?? []).length, 8)
+  assert.equal((list.match(/<th(?:\s|>)/g) ?? []).length, 7)
 
   model.viewServer(serverRecord())
   model.openBasicInfoModal()

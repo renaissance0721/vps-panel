@@ -100,18 +100,20 @@ const titleText = computed(() => matched.value.map(item => item.name).join('、'
   flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   width: 100%;
-  height: 24px;
+  height: 20px;
 }
 
 .category-tags--grid :deep(.n-tag) {
-  flex: 0 0 calc((100% - (var(--category-tag-columns, 3) - 1) * 6px) / var(--category-tag-columns, 3));
-  width: calc((100% - (var(--category-tag-columns, 3) - 1) * 6px) / var(--category-tag-columns, 3));
-  max-width: calc((100% - (var(--category-tag-columns, 3) - 1) * 6px) / var(--category-tag-columns, 3));
+  flex: 0 0 calc((100% - (var(--category-tag-columns, 4) - 1) * 4px) / var(--category-tag-columns, 4));
+  width: calc((100% - (var(--category-tag-columns, 4) - 1) * 4px) / var(--category-tag-columns, 4));
+  max-width: calc((100% - (var(--category-tag-columns, 4) - 1) * 4px) / var(--category-tag-columns, 4));
   min-width: 0;
-  height: 24px;
-  padding: 0 6px;
+  height: 20px;
+  padding: 0 4px;
+  font-size: 11px;
+  line-height: 18px;
   justify-content: center;
   box-sizing: border-box;
 }
@@ -129,14 +131,14 @@ const titleText = computed(() => matched.value.map(item => item.name).join('、'
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  height: 24px;
-  padding: 0 6px;
+  gap: 1px;
+  height: 20px;
+  padding: 0 4px;
   border: 1px solid rgba(15, 23, 42, 0.12);
   border-radius: var(--n-border-radius, 3px);
   background: rgba(15, 23, 42, 0.04);
   color: #475569;
-  font-size: 12px;
+  font-size: 11px;
   line-height: 1;
   cursor: pointer;
   white-space: nowrap;
@@ -144,9 +146,9 @@ const titleText = computed(() => matched.value.map(item => item.name).join('、'
 }
 
 .category-tags--grid .category-tags-more {
-  flex: 0 0 calc((100% - (var(--category-tag-columns, 3) - 1) * 6px) / var(--category-tag-columns, 3));
-  width: calc((100% - (var(--category-tag-columns, 3) - 1) * 6px) / var(--category-tag-columns, 3));
-  max-width: calc((100% - (var(--category-tag-columns, 3) - 1) * 6px) / var(--category-tag-columns, 3));
+  flex: 0 0 calc((100% - (var(--category-tag-columns, 4) - 1) * 4px) / var(--category-tag-columns, 4));
+  width: calc((100% - (var(--category-tag-columns, 4) - 1) * 4px) / var(--category-tag-columns, 4));
+  max-width: calc((100% - (var(--category-tag-columns, 4) - 1) * 4px) / var(--category-tag-columns, 4));
   min-width: 0;
   box-sizing: border-box;
 }

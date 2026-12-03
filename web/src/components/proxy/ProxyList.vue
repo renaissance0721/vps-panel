@@ -23,22 +23,6 @@ import { relayEndpointLabel } from '../../relay'
 import type { ProxyRecord } from '../../types/proxy'
 import { proxyResourceAvailability } from '../../server'
 import { beginDragPreview, endDragPreview } from '../../drag'
-import { useResizableColumns, type ColumnSpec } from '../../composables/useResizableColumns'
-
-type ProxyColumnKey = 'name' | 'server' | 'entry' | 'protocol' | 'status'
-const PROXY_COLUMN_SPECS: Record<ProxyColumnKey, ColumnSpec> = {
-  name: { defaultWidth: 196, minWidth: 130, maxWidth: 420 },
-  server: { defaultWidth: 150, minWidth: 100, maxWidth: 300 },
-  entry: { defaultWidth: 230, minWidth: 150, maxWidth: 420 },
-  protocol: { defaultWidth: 164, minWidth: 110, maxWidth: 300 },
-  status: { defaultWidth: 184, minWidth: 120, maxWidth: 340 },
-}
-const {
-  widths: columnWidths,
-  resizingKey,
-  startResize,
-  resetWidth,
-} = useResizableColumns('vps-panel:proxy-table-widths:v1', PROXY_COLUMN_SPECS)
 
 const props = defineProps<{
   model: Pick<ProxiesViewState,
@@ -159,39 +143,24 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
     <div v-if="loading" class="loading-row"><n-spin size="small" /><span>正在加载代理节点…</span></div>
     <n-empty v-else-if="filteredProxies.length === 0" description="当前没有代理节点" />
     <div v-else class="server-table-wrap">
-      <table class="server-table proxy-table resizable-table">
+      <table class="server-table proxy-table fixed-list-table">
         <colgroup>
           <col style="width: 42px" />
-          <col :style="{ width: `${columnWidths.name}px` }" />
-          <col :style="{ width: `${columnWidths.server}px` }" />
-          <col :style="{ width: `${columnWidths.entry}px` }" />
-          <col :style="{ width: `${columnWidths.protocol}px` }" />
-          <col :style="{ width: `${columnWidths.status}px` }" />
+          <col style="width: 18%" />
+          <col style="width: 14%" />
+          <col style="width: 22%" />
+          <col style="width: 15%" />
+          <col style="width: 17%" />
           <col style="width: 184px" />
         </colgroup>
         <thead>
           <tr>
             <th class="reorder-cell" aria-label="排序"></th>
-            <th class="resizable-th col-name">
-              <span>名称</span>
-              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'name' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'name')" @dblclick="resetWidth('name')"></span>
-            </th>
-            <th class="resizable-th">
-              <span>服务器</span>
-              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'server' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'server')" @dblclick="resetWidth('server')"></span>
-            </th>
-            <th class="resizable-th">
-              <span>入口</span>
-              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'entry' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'entry')" @dblclick="resetWidth('entry')"></span>
-            </th>
-            <th class="resizable-th">
-              <span>协议</span>
-              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'protocol' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'protocol')" @dblclick="resetWidth('protocol')"></span>
-            </th>
-            <th class="resizable-th">
-              <span>状态</span>
-              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'status' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'status')" @dblclick="resetWidth('status')"></span>
-            </th>
+            <th class="col-name">名称</th>
+            <th>服务器</th>
+            <th>入口</th>
+            <th>协议</th>
+            <th>状态</th>
             <th>操作</th>
           </tr>
         </thead>

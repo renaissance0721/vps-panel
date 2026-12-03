@@ -27,22 +27,6 @@ import {
   type RelayNetwork,
   type RelayTargetType,
 } from '../relay'
-import { useResizableColumns, type ColumnSpec } from '../composables/useResizableColumns'
-
-type RelayColumnKey = 'name' | 'server' | 'entry' | 'target' | 'status'
-const RELAY_COLUMN_SPECS: Record<RelayColumnKey, ColumnSpec> = {
-  name: { defaultWidth: 204, minWidth: 130, maxWidth: 420 },
-  server: { defaultWidth: 144, minWidth: 100, maxWidth: 300 },
-  entry: { defaultWidth: 210, minWidth: 140, maxWidth: 400 },
-  target: { defaultWidth: 236, minWidth: 150, maxWidth: 440 },
-  status: { defaultWidth: 164, minWidth: 110, maxWidth: 300 },
-}
-const {
-  widths: columnWidths,
-  resizingKey,
-  startResize,
-  resetWidth,
-} = useResizableColumns('vps-panel:relay-table-widths:v1', RELAY_COLUMN_SPECS)
 
 import {
   clientStatusLabel,
@@ -740,39 +724,24 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
     <div v-if="loading" class="loading-row"><n-spin size="small" /><span>正在加载中转规则…</span></div>
     <n-empty v-else-if="filteredRelays.length === 0" description="当前没有中转规则" />
     <div v-else class="server-table-wrap">
-      <table class="server-table relay-table resizable-table">
+      <table class="server-table relay-table fixed-list-table">
         <colgroup>
           <col v-if="category === 'local'" style="width: 42px" />
-          <col :style="{ width: `${columnWidths.name}px` }" />
-          <col :style="{ width: `${columnWidths.server}px` }" />
-          <col :style="{ width: `${columnWidths.entry}px` }" />
-          <col :style="{ width: `${columnWidths.target}px` }" />
-          <col :style="{ width: `${columnWidths.status}px` }" />
+          <col style="width: 19%" />
+          <col style="width: 13%" />
+          <col style="width: 19%" />
+          <col style="width: 22%" />
+          <col style="width: 15%" />
           <col :style="{ width: category === 'local' ? '184px' : '88px' }" />
         </colgroup>
         <thead>
           <tr>
             <th v-if="category === 'local'" class="reorder-cell" aria-label="排序"></th>
-            <th class="resizable-th col-name">
-              <span>名称</span>
-              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'name' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'name')" @dblclick="resetWidth('name')"></span>
-            </th>
-            <th class="resizable-th">
-              <span>服务器</span>
-              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'server' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'server')" @dblclick="resetWidth('server')"></span>
-            </th>
-            <th class="resizable-th">
-              <span>入口</span>
-              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'entry' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'entry')" @dblclick="resetWidth('entry')"></span>
-            </th>
-            <th class="resizable-th">
-              <span>目标</span>
-              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'target' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'target')" @dblclick="resetWidth('target')"></span>
-            </th>
-            <th class="resizable-th">
-              <span>状态</span>
-              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'status' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'status')" @dblclick="resetWidth('status')"></span>
-            </th>
+            <th class="col-name">名称</th>
+            <th>服务器</th>
+            <th>入口</th>
+            <th>目标</th>
+            <th>状态</th>
             <th>操作</th>
           </tr>
         </thead>

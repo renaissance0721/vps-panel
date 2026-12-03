@@ -86,42 +86,40 @@ test('探针卡片直接显示全部标签不折叠下拉，分类管理支持�
   assert.match(managerHtml, /拖动分类排序/)
 })
 
-test('标签列每行最多 3 个固定槽位，超过 3 个通过下拉窗口展开全部标签', async () => {
-  const fourCategories = [
+test('标签列每行最多 4 个固定槽位，超过 4 个通过下拉窗口展开全部标签', async () => {
+  const fiveCategories = [
     { id: 1, name: '中转鸡' },
     { id: 2, name: '落地鸡' },
     { id: 3, name: '备份鸡' },
     { id: 4, name: '玩具鸡' },
+    { id: 5, name: '项目鸡' },
   ]
-  const emptyHtml = await renderToString(createSSRApp(Tags, { ids: [], categories: fourCategories, limit: 3, grid: true, emptyText: '—' }))
+  const emptyHtml = await renderToString(createSSRApp(Tags, { ids: [], categories: fiveCategories, limit: 4, grid: true, emptyText: '—' }))
   assert.match(emptyHtml, /—/)
 
-  const threeHtml = await renderToString(createSSRApp(Tags, { ids: [1, 2, 3], categories: fourCategories, limit: 3, grid: true }))
-  assert.match(threeHtml, /category-tags--grid/)
-  assert.match(threeHtml, /中转鸡/)
-  assert.match(threeHtml, /落地鸡/)
-  assert.match(threeHtml, /备份鸡/)
-  assert.doesNotMatch(threeHtml, /category-tags-more/)
-
-  const fourHtml = await renderToString(createSSRApp(Tags, { ids: [1, 2, 3, 4], categories: fourCategories, limit: 3, grid: true }))
-  assert.match(fourHtml, /category-tags-more/)
-  assert.match(fourHtml, /\+2/)
-  assert.match(fourHtml, /全部标签（4）/)
+  const fourHtml = await renderToString(createSSRApp(Tags, { ids: [1, 2, 3, 4], categories: fiveCategories, limit: 4, grid: true }))
+  assert.match(fourHtml, /category-tags--grid/)
+  assert.match(fourHtml, /中转鸡/)
+  assert.match(fourHtml, /落地鸡/)
+  assert.match(fourHtml, /备份鸡/)
   assert.match(fourHtml, /玩具鸡/)
+  assert.doesNotMatch(fourHtml, /category-tags-more/)
+
+  const fiveHtml = await renderToString(createSSRApp(Tags, { ids: [1, 2, 3, 4, 5], categories: fiveCategories, limit: 4, grid: true }))
+  assert.match(fiveHtml, /category-tags-more/)
+  assert.match(fiveHtml, /\+2/)
+  assert.match(fiveHtml, /全部标签（5）/)
+  assert.match(fiveHtml, /项目鸡/)
 })
 
-test('服务器列表包含独立标签列、固定列宽与可调宽分隔线', async () => {
+test('服务器列表包含独立标签列与固定列宽，不显示所有者、公开私有和列宽拖拽', async () => {
   const model = reactive({ servers, archivedServers: [], serverListMode: 'active', serverReorderingID: null, submitting: false, visibilityLabel: () => '公开', statusType: () => 'default', statusLabel: () => '在线', trafficWarningLevel: () => '', trafficUsageLabel: () => '0 / 不限', formatServerExpiration: () => '不限', renewalPeriodLabel: () => '', formatTime: () => '' })
   const html = await renderToString(createSSRApp(List, { model, categories }))
-  assert.match(html, /server-list-table/)
+  assert.match(html, /fixed-list-table/)
   assert.match(html, /<colgroup>/)
-  assert.match(html, /<span>标签<\/span>/)
-  assert.match(html, /col-resizer/)
+  assert.match(html, /<th>标签<\/th>/)
   assert.match(html, /server-tags-cell/)
-
-  const b = await bindingsOf(List, { model, categories })
-  assert.equal(b.activeColumnWidths.value.tags, 240)
-  b.activeColumnWidths.value = { ...b.activeColumnWidths.value, tags: 300 }
-  b.resetColumnWidth('active', 'tags')
-  assert.equal(b.activeColumnWidths.value.tags, 240)
+  assert.doesNotMatch(html, /col-resizer/)
+  assert.doesNotMatch(html, /<th>所有者<\/th>/)
+  assert.doesNotMatch(html, />公开</)
 })

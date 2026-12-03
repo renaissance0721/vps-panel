@@ -6,23 +6,6 @@ import { NAlert, NButton, NCard, NEmpty, NInput, NModal, NSpin, NTag } from 'nai
 import { api } from '../../api/client'
 import { nodeRoleLabel, type NodeRole } from '../../node'
 import { beginDragPreview, endDragPreview } from '../../drag'
-import { useResizableColumns, type ColumnSpec } from '../../composables/useResizableColumns'
-
-type ExternalColumnKey = 'name' | 'protocol' | 'host' | 'port' | 'visibility' | 'ownerStatus'
-const EXTERNAL_COLUMN_SPECS: Record<ExternalColumnKey, ColumnSpec> = {
-  name: { defaultWidth: 196, minWidth: 130, maxWidth: 420 },
-  protocol: { defaultWidth: 112, minWidth: 84, maxWidth: 220 },
-  host: { defaultWidth: 230, minWidth: 140, maxWidth: 420 },
-  port: { defaultWidth: 92, minWidth: 72, maxWidth: 160 },
-  visibility: { defaultWidth: 92, minWidth: 76, maxWidth: 160 },
-  ownerStatus: { defaultWidth: 180, minWidth: 120, maxWidth: 320 },
-}
-const {
-  widths: columnWidths,
-  resizingKey,
-  startResize,
-  resetWidth,
-} = useResizableColumns('vps-panel:external-node-table-widths:v1', EXTERNAL_COLUMN_SPECS)
 import { moveRow, persistMove } from '../../reorder'
 import { relayEndpointLabel } from '../../relay'
 import {
@@ -315,44 +298,26 @@ onUnmounted(() => {
     <div v-if="loading" class="loading-row"><n-spin size="small" /><span>正在加载外部节点…</span></div>
     <n-empty v-else-if="filteredLandings.length === 0" description="当前没有外部节点" />
     <div v-else class="server-table-wrap">
-      <table class="server-table external-node-table resizable-table">
+      <table class="server-table external-node-table fixed-list-table">
         <colgroup>
           <col style="width: 42px" />
-          <col :style="{ width: `${columnWidths.name}px` }" />
-          <col :style="{ width: `${columnWidths.protocol}px` }" />
-          <col :style="{ width: `${columnWidths.host}px` }" />
-          <col :style="{ width: `${columnWidths.port}px` }" />
-          <col :style="{ width: `${columnWidths.visibility}px` }" />
-          <col :style="{ width: `${columnWidths.ownerStatus}px` }" />
+          <col style="width: 18%" />
+          <col style="width: 11%" />
+          <col style="width: 24%" />
+          <col style="width: 9%" />
+          <col style="width: 9%" />
+          <col style="width: 16%" />
           <col style="width: 136px" />
         </colgroup>
         <thead>
           <tr>
             <th class="reorder-cell" aria-label="排序"></th>
-            <th class="resizable-th col-name">
-              <span>名称</span>
-              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'name' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'name')" @dblclick="resetWidth('name')"></span>
-            </th>
-            <th class="resizable-th">
-              <span>协议</span>
-              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'protocol' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'protocol')" @dblclick="resetWidth('protocol')"></span>
-            </th>
-            <th class="resizable-th">
-              <span>地址</span>
-              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'host' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'host')" @dblclick="resetWidth('host')"></span>
-            </th>
-            <th class="resizable-th">
-              <span>端口</span>
-              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'port' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'port')" @dblclick="resetWidth('port')"></span>
-            </th>
-            <th class="resizable-th">
-              <span>可见性</span>
-              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'visibility' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'visibility')" @dblclick="resetWidth('visibility')"></span>
-            </th>
-            <th class="resizable-th">
-              <span>所有者状态</span>
-              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'ownerStatus' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'ownerStatus')" @dblclick="resetWidth('ownerStatus')"></span>
-            </th>
+            <th class="col-name">名称</th>
+            <th>协议</th>
+            <th>地址</th>
+            <th>端口</th>
+            <th>可见性</th>
+            <th>所有者状态</th>
             <th>操作</th>
           </tr>
         </thead>

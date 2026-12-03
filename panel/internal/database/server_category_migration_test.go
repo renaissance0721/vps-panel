@@ -61,6 +61,15 @@ func TestServerCategoryMigration(t *testing.T) {
 			if err := db.QueryRow(`SELECT COUNT(*) FROM server_category_assignments`).Scan(&count); err != nil || count != 0 {
 				t.Fatalf("server cascade: %d %v", count, err)
 			}
+			if upgrade {
+				if err := applyMigration(t.Context(), db, migrations[56]); err != nil {
+					t.Fatal(err)
+				}
+				var sortOrder int64
+				if err := db.QueryRow(`SELECT sort_order FROM server_categories WHERE id = 2`).Scan(&sortOrder); err != nil || sortOrder != 2 {
+					t.Fatalf("sort_order backfill = %d %v, want 2", sortOrder, err)
+				}
+			}
 		})
 	}
 }

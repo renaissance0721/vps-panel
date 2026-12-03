@@ -59,3 +59,18 @@ func (s *server) deleteServerCategory(w http.ResponseWriter, r *http.Request, us
 	s.recordAudit(r, user, "server_category.delete", "server_category", id, "删除服务器分类")
 	w.WriteHeader(http.StatusNoContent)
 }
+func (s *server) reorderServerCategories(w http.ResponseWriter, r *http.Request, user auth.User) {
+	var request struct {
+		CategoryIDs []int64 `json:"category_ids"`
+	}
+	if !decodeJSON(w, r, &request) {
+		return
+	}
+	values, err := s.servers.ReorderCategories(r.Context(), request.CategoryIDs)
+	if err != nil {
+		writeServerError(w, err)
+		return
+	}
+	s.recordAudit(r, user, "server_category.reorder", "server_category", 0, "调整服务器分类顺序")
+	writeJSON(w, http.StatusOK, map[string]any{"categories": values})
+}

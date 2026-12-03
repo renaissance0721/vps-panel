@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { NPopover, NTag } from 'naive-ui'
 import type { ServerCategory } from '../../types/server'
+import { categoryTagColor } from '../../serverCategoryColor'
 
 const props = withDefaults(defineProps<{
   ids?: number[]
@@ -12,35 +13,37 @@ const props = withDefaults(defineProps<{
 }>(), {
   ids: () => [],
   categories: () => [],
-  limit: 2,
+  limit: 0,
   grid: false,
   emptyText: '',
 })
 
-const names = computed(() => props.categories.filter(c => props.ids.includes(c.id)).map(c => c.name))
-const hasOverflow = computed(() => names.value.length > props.limit)
-const visibleNames = computed(() => (
-  hasOverflow.value ? names.value.slice(0, Math.max(1, props.limit - 1)) : names.value
+const matched = computed(() => props.categories.filter(c => props.ids.includes(c.id)))
+const hasOverflow = computed(() => props.limit > 0 && matched.value.length > props.limit)
+const visibleItems = computed(() => (
+  hasOverflow.value ? matched.value.slice(0, Math.max(1, props.limit - 1)) : matched.value
 ))
-const overflowCount = computed(() => Math.max(0, names.value.length - visibleNames.value.length))
+const overflowCount = computed(() => Math.max(0, matched.value.length - visibleItems.value.length))
+const titleText = computed(() => matched.value.map(item => item.name).join('、'))
 </script>
 
 <template>
   <span
-    v-if="names.length"
+    v-if="matched.length"
     class="category-tags"
     :class="{ 'category-tags--grid': grid }"
-    :style="grid ? { '--category-tag-columns': String(Math.max(1, limit)) } : undefined"
-    :title="names.join('、')"
+    :style="grid ? { '--category-tag-columns': String(Math.max(1, limit || 3)) } : undefined"
+    :title="titleText"
   >
     <n-tag
-      v-for="name in visibleNames"
-      :key="name"
+      v-for="item in visibleItems"
+      :key="item.id"
       size="small"
       class="category-tag-item"
-      :title="name"
+      :color="categoryTagColor(item.id)"
+      :title="item.name"
     >
-      {{ name }}
+      {{ item.name }}
     </n-tag>
     <n-popover
       v-if="hasOverflow"
@@ -52,7 +55,7 @@ const overflowCount = computed(() => Math.max(0, names.value.length - visibleNam
         <button
           type="button"
           class="category-tags-more"
-          :aria-label="`展开全部 ${names.length} 个标签`"
+          :aria-label="`展开全部 ${matched.length} 个标签`"
           @click.stop
         >
           <span>+{{ overflowCount }}</span>
@@ -60,9 +63,16 @@ const overflowCount = computed(() => Math.max(0, names.value.length - visibleNam
         </button>
       </template>
       <div class="category-tags-popover" @click.stop>
-        <div class="category-tags-popover-title">全部标签（{{ names.length }}）</div>
+        <div class="category-tags-popover-title">全部标签（{{ matched.length }}）</div>
         <div class="category-tags-popover-list">
-          <n-tag v-for="name in names" :key="name" size="small">{{ name }}</n-tag>
+          <n-tag
+            v-for="item in matched"
+            :key="item.id"
+            size="small"
+            :color="categoryTagColor(item.id)"
+          >
+            {{ item.name }}
+          </n-tag>
         </div>
       </div>
     </n-popover>
@@ -75,7 +85,7 @@ const overflowCount = computed(() => Math.max(0, names.value.length - visibleNam
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
   max-width: 100%;
 }

@@ -31,7 +31,7 @@ function speedText(value: number | undefined | null): string {
       </button>
       <span class="monitor-status" :class="`monitor-status-${server.status}`">{{ statusLabel(server.status) }}</span>
     </header>
-    <div v-if="categories.length" class="monitor-category-row"><ServerCategoryTags :ids="server.category_ids" :categories="categories" /></div>
+    <div v-if="categories.length" class="monitor-category-row"><ServerCategoryTags :ids="server.category_ids" :categories="categories" :limit="0" /></div>
     <p class="monitor-card-subtitle" :title="server.system_info?.os_name">
       <span>{{ server.system_info?.os_name || '—' }}</span>
       <span>· {{ metrics ? formatUptime(metrics.uptime_seconds) : '—' }}</span>
@@ -56,4 +56,4 @@ function speedText(value: number | undefined | null): string {
     <footer v-if="!online && metrics" class="monitor-card-footer">指标为最后上报值</footer>
   </article>
 </template>
-<style scoped>.monitor-category-row { min-height: 24px; overflow: hidden; }</style>
+<style scoped>.monitor-category-row { min-height: 24px; }</style>

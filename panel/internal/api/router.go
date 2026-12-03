@@ -254,6 +254,7 @@ func newHandlerWithMailSender(db *sql.DB, webRoot, panelVersion string, backupCo
 	mux.HandleFunc("GET /api/servers", s.requireManager(s.listServers))
 	mux.HandleFunc("GET /api/server-categories", s.requireManager(s.listServerCategories))
 	mux.HandleFunc("POST /api/server-categories", s.requireAdmin(s.createServerCategory))
+	mux.HandleFunc("PUT /api/server-categories/order", s.requireAdmin(s.reorderServerCategories))
 	mux.HandleFunc("PATCH /api/server-categories/{id}", s.requireAdmin(s.renameServerCategory))
 	mux.HandleFunc("DELETE /api/server-categories/{id}", s.requireAdmin(s.deleteServerCategory))
 	mux.HandleFunc("POST /api/servers", s.requireManager(s.createServer))

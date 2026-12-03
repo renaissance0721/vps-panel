@@ -20,6 +20,7 @@ var (
 type Category struct {
 	ID        int64  `json:"id"`
 	Name      string `json:"name"`
+	SortOrder int64  `json:"sort_order"`
 	CreatedAt int64  `json:"created_at"`
 	UpdatedAt int64  `json:"updated_at"`
 }
@@ -33,7 +34,7 @@ func categoryName(name string) (string, error) {
 }
 
 func (s *Service) ListCategories(ctx context.Context) ([]Category, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, created_at, updated_at FROM server_categories ORDER BY id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, sort_order, created_at, updated_at FROM server_categories ORDER BY sort_order ASC, id ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +42,7 @@ func (s *Service) ListCategories(ctx context.Context) ([]Category, error) {
 	values := []Category{}
 	for rows.Next() {
 		var v Category
-		if err := rows.Scan(&v.ID, &v.Name, &v.CreatedAt, &v.UpdatedAt); err != nil {
+		if err := rows.Scan(&v.ID, &v.Name, &v.SortOrder, &v.CreatedAt, &v.UpdatedAt); err != nil {
 			return nil, err
 		}
 		values = append(values, v)
@@ -82,7 +83,11 @@ func (s *Service) SaveCategory(ctx context.Context, id int64, name string) (Cate
 		if count >= 100 {
 			return Category{}, ErrCategoryLimit
 		}
-		result, err := tx.ExecContext(ctx, `INSERT INTO server_categories(name, created_at, updated_at) VALUES (?, ?, ?)`, name, now, now)
+		var maxOrder int64
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(sort_order), 0) FROM server_categories`).Scan(&maxOrder); err != nil {
+			return Category{}, err
+		}
+		result, err := tx.ExecContext(ctx, `INSERT INTO server_categories(name, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?)`, name, maxOrder+1, now, now)
 		if err != nil {
 			return Category{}, err
 		}
@@ -94,13 +99,76 @@ func (s *Service) SaveCategory(ctx context.Context, id int64, name string) (Cate
 		return Category{}, err
 	}
 	var value Category
-	if err := tx.QueryRowContext(ctx, `SELECT id, name, created_at, updated_at FROM server_categories WHERE id = ?`, id).Scan(&value.ID, &value.Name, &value.CreatedAt, &value.UpdatedAt); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT id, name, sort_order, created_at, updated_at FROM server_categories WHERE id = ?`, id).Scan(&value.ID, &value.Name, &value.SortOrder, &value.CreatedAt, &value.UpdatedAt); err != nil {
 		return Category{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return Category{}, err
 	}
 	return value, nil
+}
+
+func (s *Service) ReorderCategories(ctx context.Context, ids []int64) ([]Category, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM server_categories`)
+	if err != nil {
+		return nil, err
+	}
+	existing := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		existing[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	if len(ids) != len(existing) {
+		return nil, ErrInvalidCategory
+	}
+	seen := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		if id <= 0 || seen[id] || !existing[id] {
+			return nil, ErrInvalidCategory
+		}
+		seen[id] = true
+	}
+	now := s.now().Unix()
+	for index, id := range ids {
+		if _, err := tx.ExecContext(ctx, `UPDATE server_categories SET sort_order = ?, updated_at = ? WHERE id = ?`, int64(index+1), now, id); err != nil {
+			return nil, err
+		}
+	}
+	orderedRows, err := tx.QueryContext(ctx, `SELECT id, name, sort_order, created_at, updated_at FROM server_categories ORDER BY sort_order ASC, id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer orderedRows.Close()
+	values := []Category{}
+	for orderedRows.Next() {
+		var v Category
+		if err := orderedRows.Scan(&v.ID, &v.Name, &v.SortOrder, &v.CreatedAt, &v.UpdatedAt); err != nil {
+			return nil, err
+		}
+		values = append(values, v)
+	}
+	if err := orderedRows.Err(); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return values, nil
 }
 
 func (s *Service) DeleteCategory(ctx context.Context, id int64) error {

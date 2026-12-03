@@ -13,9 +13,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const LatestSchemaVersion = 56
+const LatestSchemaVersion = 57
 
-const serverCategoriesStatement = `CREATE TABLE IF NOT EXISTS server_categories (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`
+const serverCategoriesStatement = `CREATE TABLE IF NOT EXISTS server_categories (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, sort_order INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`
 const serverCategoryAssignmentsStatement = `CREATE TABLE IF NOT EXISTS server_category_assignments (server_id INTEGER NOT NULL REFERENCES servers(id) ON DELETE CASCADE, category_id INTEGER NOT NULL REFERENCES server_categories(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, PRIMARY KEY (server_id, category_id))`
 const serverCategoryAssignmentsIndexStatement = `CREATE INDEX IF NOT EXISTS idx_server_category_assignments_category_id ON server_category_assignments(category_id)`
 
@@ -109,6 +109,23 @@ var migrations = []migration{
 	{version: 54, name: "server_vendor", up: addServerVendor},
 	{version: 55, name: "server_categories", up: createServerCategories},
 	{version: 56, name: "personal_airport_dns", up: addPersonalAirportDNS},
+	{version: 57, name: "server_category_sort_order", up: addServerCategorySortOrder},
+}
+
+func addServerCategorySortOrder(ctx context.Context, tx *sql.Tx) error {
+	exists, err := migrationColumnExists(ctx, tx, "server_categories", "sort_order")
+	if err != nil {
+		return err
+	}
+	if !exists {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE server_categories ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return fmt.Errorf("add server_categories.sort_order: %w", err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE server_categories SET sort_order = id WHERE sort_order = 0`); err != nil {
+		return fmt.Errorf("backfill server_categories.sort_order: %w", err)
+	}
+	return nil
 }
 
 func addPersonalAirportDNS(ctx context.Context, tx *sql.Tx) error {

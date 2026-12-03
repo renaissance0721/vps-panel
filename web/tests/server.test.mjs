@@ -215,7 +215,7 @@ test('Server owner 与删除 UI 保持列表简洁并在详情保留管理员强
   assert.match(composable, /Panel 会先让 Agent 清理本机 Xray、Realm、防火墙和证书状态；清理成功后才会归档/)
   assert.match(composable, /无法确认该服务器上的实际 Xray \/ Realm runtime 已清理；此操作仅从 Panel 侧归档服务器并清理依赖关系/)
   assert.match(composable, /\/api\/servers\/\$\{value\.id\}\/force/)
-  assert.match(list, /<th>所有者<\/th>/)
+  assert.match(list, /<th[^>]*>[\s\S]*?所有者[\s\S]*?<\/th>/)
   assert.match(list, /value\.owner_username \|\| '—'/)
   assert.match(list, /等待 Agent 上线清理/)
   assert.match(list, /正在删除/)

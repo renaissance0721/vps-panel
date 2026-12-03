@@ -6,11 +6,12 @@ import vue from '@vitejs/plugin-vue'
 import { createSSRApp, reactive } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
-let loader, Monitor, List, api
+let loader, Monitor, List, Tags, api
 before(async () => {
   loader = await createServer({ configFile: false, root: fileURLToPath(new URL('..', import.meta.url)), plugins: [vue()], resolve: { alias: { 'naive-ui': fileURLToPath(new URL('./helpers/ui-stubs.mjs', import.meta.url)) } }, server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true, include: [] } })
   ;({ default: Monitor } = await loader.ssrLoadModule('/src/views/MonitorView.vue'))
   ;({ default: List } = await loader.ssrLoadModule('/src/components/server/ServerList.vue'))
+  ;({ default: Tags } = await loader.ssrLoadModule('/src/components/server/ServerCategoryTags.vue'))
   api = await loader.ssrLoadModule('/src/api/serverCategories.ts')
 })
 after(async () => { await loader?.close() })
@@ -49,4 +50,44 @@ test('分类 API 使用预期方法、路径和请求体', async t => {
   t.mock.method(globalThis, 'fetch', async (url, options) => { requests.push([url, options.method ?? 'GET', options.body]); return new Response(JSON.stringify({ categories: [] }), { status: 200 }) })
   await api.listServerCategories(); await api.createServerCategory('A'); await api.renameServerCategory(4, 'B'); await api.deleteServerCategory(4)
   assert.deepEqual(requests, [['/api/server-categories', 'GET', undefined], ['/api/server-categories', 'POST', '{"name":"A"}'], ['/api/server-categories/4', 'PATCH', '{"name":"B"}'], ['/api/server-categories/4', 'DELETE', undefined]])
+})
+
+test('标签列每行最多 3 个固定槽位，超过 3 个通过下拉窗口展开全部标签', async () => {
+  const fourCategories = [
+    { id: 1, name: '中转鸡' },
+    { id: 2, name: '落地鸡' },
+    { id: 3, name: '备份鸡' },
+    { id: 4, name: '玩具鸡' },
+  ]
+  const emptyHtml = await renderToString(createSSRApp(Tags, { ids: [], categories: fourCategories, limit: 3, grid: true, emptyText: '—' }))
+  assert.match(emptyHtml, /—/)
+
+  const threeHtml = await renderToString(createSSRApp(Tags, { ids: [1, 2, 3], categories: fourCategories, limit: 3, grid: true }))
+  assert.match(threeHtml, /category-tags--grid/)
+  assert.match(threeHtml, /中转鸡/)
+  assert.match(threeHtml, /落地鸡/)
+  assert.match(threeHtml, /备份鸡/)
+  assert.doesNotMatch(threeHtml, /category-tags-more/)
+
+  const fourHtml = await renderToString(createSSRApp(Tags, { ids: [1, 2, 3, 4], categories: fourCategories, limit: 3, grid: true }))
+  assert.match(fourHtml, /category-tags-more/)
+  assert.match(fourHtml, /\+2/)
+  assert.match(fourHtml, /全部标签（4）/)
+  assert.match(fourHtml, /玩具鸡/)
+})
+
+test('服务器列表包含独立标签列、固定列宽与可调宽分隔线', async () => {
+  const model = reactive({ servers, archivedServers: [], serverListMode: 'active', serverReorderingID: null, submitting: false, visibilityLabel: () => '公开', statusType: () => 'default', statusLabel: () => '在线', trafficWarningLevel: () => '', trafficUsageLabel: () => '0 / 不限', formatServerExpiration: () => '不限', renewalPeriodLabel: () => '', formatTime: () => '' })
+  const html = await renderToString(createSSRApp(List, { model, categories }))
+  assert.match(html, /server-list-table/)
+  assert.match(html, /<colgroup>/)
+  assert.match(html, /<span>标签<\/span>/)
+  assert.match(html, /col-resizer/)
+  assert.match(html, /server-tags-cell/)
+
+  const b = await bindingsOf(List, { model, categories })
+  assert.equal(b.activeColumnWidths.value.tags, 240)
+  b.activeColumnWidths.value = { ...b.activeColumnWidths.value, tags: 300 }
+  b.resetColumnWidth('active', 'tags')
+  assert.equal(b.activeColumnWidths.value.tags, 240)
 })

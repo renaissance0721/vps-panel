@@ -305,7 +305,7 @@ test('Server 统一基本信息表单初始化、保存续费设置并保持列�
   const list = await render('components/server/ServerList.vue', model)
   assert.match(list, /2026-10-31/)
   assert.match(list, /月付[\s\S]*?· 自动续费/)
-  assert.equal((list.match(/<th(?:\s|>)/g) ?? []).length, 7)
+  assert.equal((list.match(/<th(?:\s|>)/g) ?? []).length, 8)
 
   model.viewServer(serverRecord())
   model.openBasicInfoModal()

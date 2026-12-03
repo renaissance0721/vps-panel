@@ -9,9 +9,13 @@ test('全局主题使用 FLVX 风格冷灰白与科技蓝 token，支持亮/暗�
   assert.match(app, /primaryColor: '#2563eb'/)
   assert.match(app, /<n-config-provider :theme="naiveTheme" :theme-overrides="themeOverrides">/)
   assert.match(app, /toggleThemeMode/)
-  for (const token of ['--color-primary', '--color-primary-soft', '--color-surface', '--color-border', '--radius-control', '--radius-card']) {
+  for (const token of ['--color-primary', '--color-primary-soft', '--color-surface', '--color-border', '--radius-control: 6px', '--radius-card: 24px']) {
     assert.match(style, new RegExp(token))
   }
+  assert.match(app, /borderRadius: '6px'/)
+  assert.match(app, /Tag:\s*\{\s*borderRadius: '9999px'/)
+  assert.match(app, /Card:\s*\{\s*borderRadius: '24px'/)
+  assert.match(app, /Dialog:\s*\{\s*borderRadius: '24px'/)
   assert.match(style, /:root\[data-theme="dark"\]/)
   assert.match(style, /\.sidebar\s*\{[\s\S]*?border-right: 1px solid var\(--color-border\);[\s\S]*?background: var\(--color-surface\);[\s\S]*?\}/)
   assert.match(style, /\.settings-input[\s\S]*border-radius: var\(--radius-control\)/)

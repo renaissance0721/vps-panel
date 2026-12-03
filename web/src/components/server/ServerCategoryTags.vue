@@ -111,7 +111,7 @@ const titleText = computed(() => matched.value.map(item => item.name).join('、'
   max-width: 68px;
   min-width: 0;
   height: 22px;
-  padding: 0 6px;
+  padding: 0 7px;
   font-size: 12px;
   line-height: 20px;
   justify-content: center;
@@ -135,7 +135,7 @@ const titleText = computed(() => matched.value.map(item => item.name).join('、'
   height: 22px;
   padding: 0 6px;
   border: 1px solid rgba(15, 23, 42, 0.12);
-  border-radius: var(--n-border-radius, 3px);
+  border-radius: 9999px;
   background: rgba(15, 23, 42, 0.04);
   color: #475569;
   font-size: 12px;

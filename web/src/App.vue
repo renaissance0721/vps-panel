@@ -106,8 +106,17 @@ const lightThemeOverrides: GlobalThemeOverrides = {
     textColorBase: '#111827',
     textColor2: '#4b5563',
     textColor3: '#6b7280',
-    borderRadius: '8px',
+    borderRadius: '6px',
     borderRadiusSmall: '6px',
+  },
+  Tag: {
+    borderRadius: '9999px',
+  },
+  Card: {
+    borderRadius: '24px',
+  },
+  Dialog: {
+    borderRadius: '24px',
   },
 }
 
@@ -125,8 +134,17 @@ const darkThemeOverrides: GlobalThemeOverrides = {
     textColorBase: '#f3f4f6',
     textColor2: '#d1d5db',
     textColor3: '#9ca3af',
-    borderRadius: '8px',
+    borderRadius: '6px',
     borderRadiusSmall: '6px',
+  },
+  Tag: {
+    borderRadius: '9999px',
+  },
+  Card: {
+    borderRadius: '24px',
+  },
+  Dialog: {
+    borderRadius: '24px',
   },
 }
 

@@ -104,9 +104,9 @@ test('Subscriber Portal 无共享订阅时只渲染极简空态且不开放订�
   assert.match(portalSource, /<QRCodeModal\s+v-if="hasPlan"/)
 })
 
-test('Subscriber Portal 品牌区域使用统一轻量玻璃风格', () => {
+test('Subscriber Portal 品牌区域使用统一扁平细边框风格', () => {
   assert.match(portalSource, /class="app-brand app-brand--portal">夕凪云/)
-  assert.match(styleSource, /\.app-brand\s*\{[\s\S]*background: linear-gradient[\s\S]*backdrop-filter: blur/)
+  assert.match(styleSource, /\.app-brand\s*\{[\s\S]*border: 1px solid var\(--color-border\)[\s\S]*background: var\(--color-surface-muted\)/)
   assert.match(styleSource, /\.subscriber-empty-state\s*\{[\s\S]*place-content: center/)
 })
 

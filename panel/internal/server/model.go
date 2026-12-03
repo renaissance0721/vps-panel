@@ -56,6 +56,7 @@ var (
 )
 
 type Server struct {
+	CategoryIDs                     []int64
 	ID                              int64
 	Name                            string
 	Vendor                          string
@@ -133,6 +134,7 @@ type ConfigMutation struct {
 }
 
 type CreateServerInput struct {
+	CategoryIDs              []int64
 	Name                     string
 	Vendor                   string
 	BandwidthMbps            *int64

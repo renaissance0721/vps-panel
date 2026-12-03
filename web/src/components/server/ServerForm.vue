@@ -7,8 +7,10 @@ import { countryOptions, filterCountry } from '../../country'
 import { userRoleLabel } from '../../format'
 import { renewalPeriodOptions } from '../../server'
 import { SERVER_NAMING_PRESETS, formatServerName } from '../../serverNaming'
+import type { ServerCategory } from '../../types/server'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
+  categories?: ServerCategory[]
   model: Pick<ServersViewState,
     | 'createServerModalOpen'
     | 'createServerFormError'
@@ -16,6 +18,7 @@ const props = defineProps<{
     | 'closeCreateServerModal'
     | 'resetCreateServerForm'
     | 'createServerName'
+    | 'createServerCategoryIDs'
     | 'createServerVendor'
     | 'createServerCountryCode'
     | 'serverNamingTemplate'
@@ -38,11 +41,12 @@ const props = defineProps<{
     | 'serverAccessUsers'
     | 'state'
   >
-}>()
+}>(), { categories: () => [] })
 
 const {
   createServerModalOpen, createServerFormError, createServerRecord, closeCreateServerModal,
   resetCreateServerForm, createServerName, createServerVendor, createServerCountryCode,
+  createServerCategoryIDs,
   serverNamingTemplate, setServerNamingTemplate, applyGeneratedServerName,
   createServerBoundDomainIPv4, createServerBoundDomainIPv6, createServerVisibility, createServerAccessUserIDs,
   createServerExpiration, createServerRenewalPeriod, createServerAutoRenew, createServerTrafficLimit,
@@ -77,6 +81,7 @@ function onAfterLeave() {
 
         <fieldset class="server-create-section server-create-primary">
           <legend>基本信息</legend>
+          <label class="server-field-full"><span>分类</span><n-select v-model:value="createServerCategoryIDs" multiple filterable clearable :options="categories.map(c => ({ label: c.name, value: c.id }))" :disabled="submitting" placeholder="选择分类" /></label>
           <label>
             <span>商家名字</span>
             <n-input v-model:value="createServerVendor" maxlength="60" placeholder="例如：AWS、RackNerd、DMIT" :disabled="submitting" />

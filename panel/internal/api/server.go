@@ -93,7 +93,8 @@ func (s *server) createServer(w http.ResponseWriter, r *http.Request, user auth.
 	// Keep inheritance ordered with probe PATCH's read/replace of assignments.
 	s.probeMu.Lock()
 	created, err := s.servers.CreateWithSettings(r.Context(), serverstore.CreateServerInput{
-		Name: request.Name, Vendor: request.Vendor, BoundDomainIPv4: request.BoundDomainIPv4, BoundDomainIPv6: request.BoundDomainIPv6,
+		CategoryIDs: request.CategoryIDs,
+		Name:        request.Name, Vendor: request.Vendor, BoundDomainIPv4: request.BoundDomainIPv4, BoundDomainIPv6: request.BoundDomainIPv6,
 		BandwidthMbps: request.BandwidthMbps, NetworkStack: request.NetworkStack,
 		Visibility: request.Visibility, UserIDs: request.UserIDs, CreatorID: user.ID,
 		ExpiresAt: expiresAt, RenewalPeriodMonths: renewalPeriod, AutoRenew: request.AutoRenew,
@@ -210,6 +211,7 @@ func (s *server) updateServerExpiration(w http.ResponseWriter, r *http.Request, 
 	hasRenewalSettings := hasExpiration || hasRenewalPeriod || hasAutoRenew
 	hasCountryOverride := len(request.CountryOverrideCode) != 0
 	hasName := request.Name != nil
+	hasCategories := len(request.CategoryIDs) != 0
 	hasVendor := request.Vendor != nil
 	hasNetworkMetadata := len(request.BandwidthMbps) != 0 || len(request.NetworkStack) != 0
 	hasBoundDomain := request.BoundDomainIPv4 != nil || request.BoundDomainIPv6 != nil
@@ -219,13 +221,28 @@ func (s *server) updateServerExpiration(w http.ResponseWriter, r *http.Request, 
 	hasAnyTraffic := len(request.MonthlyTrafficLimitBytes) != 0 || request.TrafficCountMode != nil ||
 		request.TrafficResetDay != nil || request.TrafficResetTime != nil
 	settingCount := 0
-	for _, present := range []bool{hasName, hasVendor, hasCountryOverride, hasNetworkMetadata, hasBoundDomain, hasOwner, hasRenewalSettings, hasAnyTraffic, hasOutboundPreference, hasBlockChinaInbound} {
+	for _, present := range []bool{hasCategories, hasName, hasVendor, hasCountryOverride, hasNetworkMetadata, hasBoundDomain, hasOwner, hasRenewalSettings, hasAnyTraffic, hasOutboundPreference, hasBlockChinaInbound} {
 		if present {
 			settingCount++
 		}
 	}
 	if settingCount != 1 {
 		writeError(w, http.StatusBadRequest, "服务器设置格式无效")
+		return
+	}
+	if hasCategories {
+		var ids []int64
+		if string(request.CategoryIDs) == "null" || json.Unmarshal(request.CategoryIDs, &ids) != nil {
+			writeServerError(w, serverstore.ErrInvalidCategory)
+			return
+		}
+		updated, err := s.servers.UpdateCategories(r.Context(), id, ids)
+		if err != nil {
+			writeServerError(w, err)
+			return
+		}
+		s.recordAudit(r, user, "server.update", "server", id, "更新服务器分类")
+		writeJSON(w, http.StatusOK, map[string]any{"server": toServerResponse(updated, s.panelVersion)})
 		return
 	}
 	if hasCountryOverride {
@@ -589,6 +606,14 @@ func (s *server) notifyServerMutations(mutations []serverstore.ConfigMutation) {
 
 func writeServerError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, serverstore.ErrInvalidCategory):
+		writeError(w, http.StatusBadRequest, "分类名称或分类列表无效")
+	case errors.Is(err, serverstore.ErrCategoryLimit):
+		writeError(w, http.StatusBadRequest, "分类数量超过限制")
+	case errors.Is(err, serverstore.ErrCategoryConflict):
+		writeError(w, http.StatusConflict, "分类名称已存在")
+	case errors.Is(err, serverstore.ErrCategoryNotFound):
+		writeError(w, http.StatusNotFound, "分类不存在")
 	case errors.Is(err, agentcontrol.ErrHysteria2MigrationUnsupported):
 		writeError(w, http.StatusConflict, "当前 Agent 不支持 Hysteria2 内核切换，请升级 Agent")
 	case errors.Is(err, agentcontrol.ErrHysteria2PortHoppingUnsupported):

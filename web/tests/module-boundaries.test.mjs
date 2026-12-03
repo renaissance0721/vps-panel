@@ -176,9 +176,10 @@ test('Server 创建一次提交管理字段，成功后打开安装命令并重�
   model.createServerTrafficCountMode.value = 'bidirectional'
   model.createServerTrafficResetDay.value = 31
   model.createServerTrafficResetTime.value = '08:30'
+  model.createServerCategoryIDs.value = [2, 3]
   await model.createServerRecord()
   assert.deepEqual(JSON.parse(calls[0].init.body), {
-    name: '测试服务器', bound_domain_ipv4: 'node.example.com', bound_domain_ipv6: '', visibility: 'private', user_ids: [2, 1],
+    name: '测试服务器', category_ids: [2, 3], bound_domain_ipv4: 'node.example.com', bound_domain_ipv6: '', visibility: 'private', user_ids: [2, 1],
     expires_at: '2027-04-03', renewal_period_months: 12, auto_renew: true,
     monthly_traffic_limit_bytes: 500 * 1024 ** 3, traffic_count_mode: 'bidirectional',
     traffic_reset_day: 31, traffic_reset_time: '08:30',
@@ -187,6 +188,7 @@ test('Server 创建一次提交管理字段，成功后打开安装命令并重�
   assert.equal(model.serverModalOpen.value, true)
   assert.equal(model.createdServer.value.agent_installation_command, created.agent_installation_command)
   assert.equal(model.createServerName.value, '')
+  assert.deepEqual(model.createServerCategoryIDs.value, [])
   assert.equal(model.createServerBoundDomainIPv4.value, '')
   assert.equal(model.createServerTrafficLimit.value, '')
   assert.equal(submitting.value, false)

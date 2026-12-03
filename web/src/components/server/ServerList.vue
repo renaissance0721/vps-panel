@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ErrorDialog from '../ErrorDialog.vue'
 import {
-  onUnmounted,
+  onUnmounted, computed, watch,
   ref,
   toRefs,
 } from 'vue'
@@ -15,7 +15,11 @@ import type {
   ServersViewState,
 } from '../../composables/useServers'
 import { beginDragPreview, endDragPreview } from '../../drag'
-const props = defineProps<{
+import type { ServerCategory } from '../../types/server'
+import ServerCategoryFilter from './ServerCategoryFilter.vue'
+import ServerCategoryTags from './ServerCategoryTags.vue'
+const props = withDefaults(defineProps<{
+  categories?: ServerCategory[]
   model: Pick<ServersViewState,
     | 'serverListMode'
     | 'servers'
@@ -35,7 +39,7 @@ const props = defineProps<{
     | 'archivedServers'
     | 'formatTime'
   >
-}>()
+}>(), { categories: () => [] })
 const {
   serverListMode,
   servers,
@@ -59,9 +63,12 @@ const draggedID = ref<number | null>(null)
 const dropTargetID = ref<number | null>(null)
 const draggedArchived = ref(false)
 const selectedError = ref('')
+const categoryFilter = ref<number | 'all' | 'uncategorized'>('all')
+const filteredServers = computed(() => servers.value.filter(server => categoryFilter.value === 'all' || (categoryFilter.value === 'uncategorized' ? !(server.category_ids ?? []).length : (server.category_ids ?? []).includes(categoryFilter.value))))
+watch(categoryFilter, () => { if (draggedID.value !== null) endDrag() })
 
 function startDrag(event: DragEvent, id: number, archived: boolean) {
-  if (serverReorderingID.value !== null || !event.dataTransfer) return
+  if ((!archived && categoryFilter.value !== 'all') || serverReorderingID.value !== null || !event.dataTransfer) return
   const source = (event.currentTarget as HTMLElement | null)?.closest('tr') as HTMLElement | null
   if (!source || !beginDragPreview(event, source, String(id))) return
   draggedID.value = id
@@ -97,7 +104,9 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
       <template #header-extra>
         <n-button type="primary" size="small" :disabled="submitting" @click="openCreateServerModal">新增服务器</n-button>
       </template>
+            <ServerCategoryFilter v-model="categoryFilter" :categories="categories" :servers="servers" />
             <n-empty v-if="servers.length === 0" description="当前没有服务器" />
+            <n-empty v-else-if="filteredServers.length === 0" description="没有匹配的服务器" />
             <div v-else class="server-table-wrap">
               <table class="server-table">
                 <thead>
@@ -112,13 +121,14 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
                   </tr>
                 </thead>
                 <TransitionGroup tag="tbody" name="table-row-order">
-                  <tr v-for="value in servers" :key="value.id" :class="{ 'row-dragging': draggedID === value.id, 'row-drop-target': dropTargetID === value.id }" @dragover="dragOver($event, value.id, false)" @dragleave="dropTargetID === value.id && (dropTargetID = null)" @drop.prevent="dropServer(value.id, false)">
+                  <tr v-for="value in filteredServers" :key="value.id" :class="{ 'row-dragging': draggedID === value.id, 'row-drop-target': dropTargetID === value.id }" @dragover="dragOver($event, value.id, false)" @dragleave="dropTargetID === value.id && (dropTargetID = null)" @drop.prevent="dropServer(value.id, false)">
                     <td class="reorder-cell">
-                      <span class="drag-handle" :class="{ 'drag-handle--disabled': serverReorderingID !== null }" :draggable="serverReorderingID === null" title="拖动排序" @dragstart="startDrag($event, value.id, false)" @dragend="endDrag"><span></span><span></span><span></span></span>
+                      <span class="drag-handle" :class="{ 'drag-handle--disabled': serverReorderingID !== null || categoryFilter !== 'all' }" :draggable="serverReorderingID === null && categoryFilter === 'all'" :title="categoryFilter === 'all' ? '拖动排序' : '请先选择全部分类后排序'" @dragstart="startDrag($event, value.id, false)" @dragend="endDrag"><span></span><span></span><span></span></span>
                     </td>
                     <td>
                       <div class="server-name-cell">
                         <span class="server-name-text">{{ value.name }}</span>
+                        <ServerCategoryTags :ids="value.category_ids" :categories="categories" />
                         <n-tag :type="value.visibility === 'private' ? 'warning' : 'default'" size="small">
                           {{ visibilityLabel(value.visibility) }}
                         </n-tag>

@@ -43,8 +43,11 @@ import {
 import { countryLabel } from '../../country'
 import ServerTraffic from './ServerTraffic.vue'
 import ChinaInboundWhitelist from './ChinaInboundWhitelist.vue'
+import ServerCategoryTags from './ServerCategoryTags.vue'
+import type { ServerCategory } from '../../types/server'
 type TrafficModel = InstanceType<typeof ServerTraffic>['$props']['model']
-const props = defineProps<{
+const props = withDefaults(defineProps<{
+  categories?: ServerCategory[]
   model: TrafficModel & Pick<ServersViewState,
     | 'selectedServer'
     | 'serverModalOpen'
@@ -82,7 +85,7 @@ const props = defineProps<{
     | 'openDiagnostics'
     | 'runDiagnostics'
   >
-}>()
+}>(), { categories: () => [] })
 const serverErrorDetail = ref('')
 const {
   selectedServer,
@@ -265,6 +268,7 @@ function diagnosticCheckMeta(check: DiagnosticCheck) {
                   <div v-if="selectedServer.bound_domain_ipv4 && selectedServer.network_stack !== 'ipv6'"><dt>IPv4 已绑定域名</dt><dd>{{ selectedServer.bound_domain_ipv4 }}</dd></div>
                   <div v-if="selectedServer.bound_domain_ipv6 && selectedServer.network_stack !== 'ipv4'"><dt>IPv6 已绑定域名</dt><dd>{{ selectedServer.bound_domain_ipv6 }}</dd></div>
                   <div><dt>状态</dt><dd>{{ statusLabel(selectedServer.status) }}</dd></div>
+                  <div><dt>分类</dt><dd><ServerCategoryTags v-if="selectedServer.category_ids?.length" :ids="selectedServer.category_ids" :categories="categories" :limit="100" /><template v-else>—</template></dd></div>
                   <div><dt>所有者</dt><dd>{{ selectedServer.owner_username || '—' }}</dd></div>
                   <div>
                     <dt>访问范围</dt>

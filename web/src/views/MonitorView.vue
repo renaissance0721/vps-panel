@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, toRef } from 'vue'
 import { NButton, NEmpty, NInput, NSelect } from 'naive-ui'
-import type { ServerRecord } from '../types/server'
+import type { ServerRecord, ServerCategory } from '../types/server'
+import ServerCategoryFilter from '../components/server/ServerCategoryFilter.vue'
 import { metricPercent, useMonitor } from '../composables/useMonitor'
 import MonitorCard from '../components/monitor/MonitorCard.vue'
 import MonitorServerDetail from '../components/monitor/MonitorServerDetail.vue'
 import ProbeTaskManager from '../components/monitor/ProbeTaskManager.vue'
 import NotificationSettings from '../components/monitor/NotificationSettings.vue'
 
-const props = defineProps<{ servers: ServerRecord[]; role?: string }>()
+const props = withDefaults(defineProps<{ servers: ServerRecord[]; categories?: ServerCategory[]; role?: string }>(), { categories: () => [] })
+const categoryFilter = ref<number | 'all' | 'uncategorized'>('all')
 const selectedMonitorServerID = ref<number | null>(null)
 const selectedMonitorServer = computed(() => props.servers.find(server => server.id === selectedMonitorServerID.value) ?? null)
 const monitorDetailOpen = ref(false)
@@ -40,7 +42,8 @@ function sortValue(server: ServerRecord): number {
 const visibleServers = computed(() => {
   const query = search.value.trim().toLocaleLowerCase()
   const result = props.servers.filter((server) => (status.value === 'all' || server.status === status.value)
-    && server.name.toLocaleLowerCase().includes(query))
+    && server.name.toLocaleLowerCase().includes(query)
+    && (categoryFilter.value === 'all' || (categoryFilter.value === 'uncategorized' ? !(server.category_ids ?? []).length : (server.category_ids ?? []).includes(categoryFilter.value))))
   if (sort.value === 'name') result.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }))
   else if (sort.value !== 'default') result.sort((a, b) => sortValue(b) - sortValue(a))
   return result
@@ -61,12 +64,13 @@ const visibleServers = computed(() => {
       <n-button v-if="role === 'admin'" @click="probeManagerOpen = true">延迟探测</n-button>
       <n-button v-if="role === 'admin'" @click="notificationsOpen = true">通知设置</n-button>
     </div>
+    <ServerCategoryFilter v-model="categoryFilter" :categories="categories" :servers="servers" />
     <n-empty v-if="!servers.length" class="monitor-empty" description="暂无服务器">
       <template #extra>请先在「服务器」页面添加服务器并安装 Agent。</template>
     </n-empty>
     <n-empty v-else-if="!visibleServers.length" class="monitor-empty" description="没有匹配的服务器" />
     <div v-else class="monitor-grid">
-      <MonitorCard v-for="server in visibleServers" :key="server.id" :server="server" :speed="speeds.get(server.id)" @view-server="viewMonitor" />
+      <MonitorCard v-for="server in visibleServers" :key="server.id" :server="server" :categories="categories" :speed="speeds.get(server.id)" @view-server="viewMonitor" />
     </div>
     <MonitorServerDetail v-if="monitorDetailOpen && selectedMonitorServer" v-model:show="monitorDetailOpen" :server="selectedMonitorServer" :role="role" />
     <ProbeTaskManager v-if="probeManagerOpen && role === 'admin'" v-model:show="probeManagerOpen" :servers="servers" />

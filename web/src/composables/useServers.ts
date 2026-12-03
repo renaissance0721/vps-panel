@@ -130,6 +130,8 @@ export function useServers(state: Ref<AuthState | null>, users: Ref<AccessUser[]
   const diagnosticReport = ref<DiagnosticReport | null>(null)
   const diagnosticError = ref('')
   const createServerName = ref('')
+  const createServerCategoryIDs = ref<number[]>([])
+  const categoryIDsInput = ref<number[]>([])
   const createServerVendor = ref('')
   const createServerCountryCode = ref<string | null>(null)
   const serverNamingTemplate = ref(loadServerNamingTemplate())
@@ -346,6 +348,7 @@ export function useServers(state: Ref<AuthState | null>, users: Ref<AccessUser[]
     }
     const payload: CreateServerPayload = {
       name,
+      category_ids: createServerCategoryIDs.value,
       ...(vendor ? { vendor } : {}),
       bound_domain_ipv4: createServerBoundDomainIPv4.value,
       bound_domain_ipv6: createServerBoundDomainIPv6.value,
@@ -401,6 +404,7 @@ export function useServers(state: Ref<AuthState | null>, users: Ref<AccessUser[]
   function resetCreateServerForm() {
     createServerFormError.value = ''
     createServerName.value = ''
+    createServerCategoryIDs.value = []
     createServerVendor.value = ''
     createServerCountryCode.value = null
     createServerBoundDomainIPv4.value = ''
@@ -777,6 +781,7 @@ export function useServers(state: Ref<AuthState | null>, users: Ref<AccessUser[]
   function openBasicInfoModal() {
     if (!selectedServer.value || selectedServer.value.archived_at) return
     nameInput.value = selectedServer.value.name
+    categoryIDsInput.value = [...(selectedServer.value.category_ids ?? [])]
     vendorInput.value = selectedServer.value.vendor ?? ''
     countryOverrideCodeInput.value = selectedServer.value.country_override_code ?? null
     bandwidthMbpsInput.value = selectedServer.value.bandwidth_mbps ?? null
@@ -869,6 +874,12 @@ export function useServers(state: Ref<AuthState | null>, users: Ref<AccessUser[]
     basicInfoFormError.value = ''
     submitting.value = true
     try {
+      if (!sameUserIDs(categoryIDsInput.value, current.category_ids ?? [])) {
+        const response = await api<{ server: ServerRecord }>(`/api/servers/${id}`, {
+          method: 'PATCH', body: JSON.stringify({ category_ids: categoryIDsInput.value }),
+        })
+        current = response.server
+      }
       if (bandwidthMbps !== (current.bandwidth_mbps ?? null) || networkStack !== (current.network_stack ?? null)) {
         const response = await api<{ server: ServerRecord }>(`/api/servers/${id}`, {
           method: 'PATCH',
@@ -1239,6 +1250,8 @@ export function useServers(state: Ref<AuthState | null>, users: Ref<AccessUser[]
     diagnosticReport,
     diagnosticError,
     createServerName,
+    createServerCategoryIDs,
+    categoryIDsInput,
     createServerVendor,
     createServerCountryCode,
     serverNamingTemplate,

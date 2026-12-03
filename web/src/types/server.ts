@@ -1,6 +1,9 @@
 export type RenewalPeriodMonths = 1 | 3 | 6 | 12 | 24 | 36
 
+export type ServerCategory = { id: number; name: string; created_at: number; updated_at: number }
+
 export type ServerRecord = {
+	category_ids: number[]
   id: number
   name: string
   vendor?: string
@@ -92,6 +95,7 @@ export type CreatedServer = {
 }
 
 export type CreateServerPayload = {
+	category_ids?: number[]
   name: string
   vendor?: string
   bound_domain_ipv4: string

@@ -53,6 +53,8 @@ import SortSettingsView from './views/SortSettingsView.vue'
 import AccountMenu from './components/AccountMenu.vue'
 import { userRoleLabel } from './format'
 import { createNavigation, type AdminPage, type SubscriptionTab } from './navigation'
+import { listServerCategories } from './api/serverCategories'
+import type { ServerCategory } from './types/server'
 
 const themeOverrides: GlobalThemeOverrides = {
   common: {
@@ -71,6 +73,9 @@ const themeOverrides: GlobalThemeOverrides = {
 const state = ref<AuthState | null>(null)
 const health = ref<Health | null>(null)
 const users = ref<AccessUser[]>([])
+const serverCategories = ref<ServerCategory[]>([])
+async function loadServerCategories() { serverCategories.value = (await listServerCategories()).categories ?? [] }
+async function refreshServerCategories() { await Promise.all([loadServerCategories(), loadServers()]) }
 const sidebarOpen = ref(false)
 const pageTitles: Record<AdminPage, string> = {
   overview: '概览',
@@ -137,7 +142,7 @@ async function loadState() {
       stopServerPolling()
       return
     }
-    const requests = [loadHealth(), loadServers(), loadUsers(), loadOverview()]
+    const requests = [loadHealth(), loadServers(), loadUsers(), loadOverview(), loadServerCategories()]
     if (state.value.user?.role === 'admin') {
       requests.push(loadInvitations(), loadPasswordChangeRequests())
     }
@@ -603,7 +608,7 @@ onUnmounted(() => {
               <div :key="currentPage" class="admin-page-content">
 
                 <OverviewView v-if="currentPage === 'overview'" :model="overviewView" />
-                <MonitorView v-if="currentPage === 'monitor'" :servers="servers" :role="state.user?.role" />
+                <MonitorView v-if="currentPage === 'monitor'" :servers="servers" :categories="serverCategories" :role="state.user?.role" />
                 <ProxiesView v-if="currentPage === 'proxies'" :servers="servers" :users="users" :role="state.user?.role" />
                 <RelaysView v-if="currentPage === 'relays'" :servers="servers" />
                 <SubscriptionManagementView
@@ -620,7 +625,7 @@ onUnmounted(() => {
                   <MCPSettingsView />
                 </div>
                 <AuditLogView v-if="currentPage === 'audit' && state.user?.role === 'admin'" />
-                <ServersView :active="currentPage === 'servers'" :model="serverView" />
+                <ServersView :active="currentPage === 'servers'" :model="serverView" :categories="serverCategories" @categories-changed="refreshServerCategories" />
               </div>
             </transition>
           </div>

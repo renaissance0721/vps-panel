@@ -13,7 +13,20 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const LatestSchemaVersion = 54
+const LatestSchemaVersion = 55
+
+const serverCategoriesStatement = `CREATE TABLE IF NOT EXISTS server_categories (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`
+const serverCategoryAssignmentsStatement = `CREATE TABLE IF NOT EXISTS server_category_assignments (server_id INTEGER NOT NULL REFERENCES servers(id) ON DELETE CASCADE, category_id INTEGER NOT NULL REFERENCES server_categories(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, PRIMARY KEY (server_id, category_id))`
+const serverCategoryAssignmentsIndexStatement = `CREATE INDEX IF NOT EXISTS idx_server_category_assignments_category_id ON server_category_assignments(category_id)`
+
+func createServerCategories(ctx context.Context, tx *sql.Tx) error {
+	for _, statement := range []string{serverCategoriesStatement, serverCategoryAssignmentsStatement, serverCategoryAssignmentsIndexStatement} {
+		if _, err := tx.ExecContext(ctx, statement); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 const hysteria2KernelMigrationsStatement = `CREATE TABLE IF NOT EXISTS hysteria2_kernel_migrations (
 	proxy_id INTEGER PRIMARY KEY REFERENCES proxies(id) ON DELETE CASCADE,
@@ -94,6 +107,7 @@ var migrations = []migration{
 	{version: 52, name: "hysteria2_udp_hopping_constraints", up: updateHysteria2PortHoppingConflicts},
 	{version: 53, name: "hysteria2_kernel_migrations", up: createHysteria2KernelMigrations},
 	{version: 54, name: "server_vendor", up: addServerVendor},
+	{version: 55, name: "server_categories", up: createServerCategories},
 }
 
 func addServerVendor(ctx context.Context, tx *sql.Tx) error {

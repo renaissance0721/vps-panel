@@ -14,6 +14,7 @@ const expirationDateLayout = "2006-01-02"
 var shanghaiLocation = time.FixedZone("Asia/Shanghai", 8*60*60)
 
 type createServerRequest struct {
+	CategoryIDs              []int64         `json:"category_ids"`
 	Name                     string          `json:"name"`
 	Vendor                   string          `json:"vendor"`
 	BandwidthMbps            *int64          `json:"bandwidth_mbps"`
@@ -37,6 +38,7 @@ type updateServerAccessRequest struct {
 }
 
 type updateServerRequest struct {
+	CategoryIDs              json.RawMessage `json:"category_ids"`
 	Name                     *string         `json:"name"`
 	Vendor                   *string         `json:"vendor"`
 	BandwidthMbps            json.RawMessage `json:"bandwidth_mbps"`
@@ -61,6 +63,7 @@ type updateTrafficAdjustmentRequest struct {
 }
 
 type serverResponse struct {
+	CategoryIDs                     []int64                        `json:"category_ids"`
 	ID                              int64                          `json:"id"`
 	Name                            string                         `json:"name"`
 	Vendor                          string                         `json:"vendor"`
@@ -153,6 +156,7 @@ type createdServerResponse struct {
 
 func toServerResponse(value serverstore.Server, panelVersion string) serverResponse {
 	response := serverResponse{
+		CategoryIDs:                     append([]int64{}, value.CategoryIDs...),
 		ID:                              value.ID,
 		Name:                            value.Name,
 		Vendor:                          value.Vendor,

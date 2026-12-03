@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { ServerRecord } from '../../types/server'
+import type { ServerRecord, ServerCategory } from '../../types/server'
+import ServerCategoryTags from '../server/ServerCategoryTags.vue'
 import { formatBytes, formatUptime, statusLabel } from '../../server'
 import { metricPercent, type MonitorSpeed } from '../../composables/useMonitor'
 import { effectiveCountryCode } from '../../country'
 import CountryFlag from '../common/CountryFlag.vue'
 import MetricRing from './MetricRing.vue'
 
-const props = defineProps<{ server: ServerRecord; speed?: MonitorSpeed }>()
+const props = withDefaults(defineProps<{ server: ServerRecord; categories?: ServerCategory[]; speed?: MonitorSpeed }>(), { categories: () => [] })
 const emit = defineEmits<{ 'view-server': [server: ServerRecord] }>()
 const metrics = computed(() => props.server.metrics)
 const online = computed(() => props.server.status === 'online')
@@ -30,6 +31,7 @@ function speedText(value: number | undefined | null): string {
       </button>
       <span class="monitor-status" :class="`monitor-status-${server.status}`">{{ statusLabel(server.status) }}</span>
     </header>
+    <div v-if="categories.length" class="monitor-category-row"><ServerCategoryTags :ids="server.category_ids" :categories="categories" /></div>
     <p class="monitor-card-subtitle" :title="server.system_info?.os_name">
       <span>{{ server.system_info?.os_name || '—' }}</span>
       <span>· {{ metrics ? formatUptime(metrics.uptime_seconds) : '—' }}</span>
@@ -54,3 +56,4 @@ function speedText(value: number | undefined | null): string {
     <footer v-if="!online && metrics" class="monitor-card-footer">指标为最后上报值</footer>
   </article>
 </template>
+<style scoped>.monitor-category-row { min-height: 24px; overflow: hidden; }</style>

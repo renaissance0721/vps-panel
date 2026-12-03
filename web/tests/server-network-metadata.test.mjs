@@ -68,6 +68,23 @@ test('基本信息展示带宽和网络栈，出入站使用同一宽区域', as
   assert.doesNotMatch(html, /<h3[^>]*>中国 IP 入站限制<\/h3>/)
 })
 
+test('基本信息表单回填分类并通过 PATCH 替换和清空', async t => {
+  const model = setup(t, server({ category_ids: [1, 2] }))
+  let stored = model.selectedServer
+  const bodies = []
+  t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+    if (options.method === 'PATCH') {
+      const body = JSON.parse(options.body); bodies.push(body); stored = { ...stored, ...body }
+      return new Response(JSON.stringify({ server: stored }))
+    }
+    return new Response(JSON.stringify({ servers: url.includes('archived') ? [] : [stored] }))
+  })
+  model.openBasicInfoModal(); assert.deepEqual(model.categoryIDsInput, [1, 2])
+  model.categoryIDsInput = [2]; await model.saveBasicInfo()
+  model.openBasicInfoModal(); model.categoryIDsInput = []; await model.saveBasicInfo()
+  assert.deepEqual(bodies, [{ category_ids: [2] }, { category_ids: [] }])
+})
+
 test('基本信息表单回填、保存、清空与后端错误保留编辑', async t => {
   const model = setup(t)
   let stored = server()

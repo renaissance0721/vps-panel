@@ -9,14 +9,17 @@ import type { ServersViewState } from '../../composables/useServers'
 import { userRoleLabel } from '../../format'
 import { networkStackOptions, renewalPeriodOptions, serverIPv6State, serverIPv6StatusMessage } from '../../server'
 import { formatServerName } from '../../serverNaming'
+import type { ServerCategory } from '../../types/server'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
+  categories?: ServerCategory[]
   model: Pick<ServersViewState,
     | 'basicInfoModalOpen'
     | 'basicInfoFormError'
     | 'submitting'
 	| 'selectedServer'
     | 'nameInput'
+    | 'categoryIDsInput'
     | 'vendorInput'
     | 'serverNamingTemplate'
     | 'applyBasicInfoGeneratedName'
@@ -38,7 +41,7 @@ const props = defineProps<{
     | 'closeBasicInfoModal'
     | 'saveBasicInfo'
   >
-}>()
+}>(), { categories: () => [] })
 
 const {
   basicInfoModalOpen,
@@ -46,6 +49,7 @@ const {
   submitting,
   selectedServer,
   nameInput,
+  categoryIDsInput,
   vendorInput,
   serverNamingTemplate,
   applyBasicInfoGeneratedName,
@@ -103,6 +107,8 @@ watch(expirationInput, (value) => {
     >
       <form class="basic-info-form" @submit.prevent="saveBasicInfo">
         <ErrorDialog v-model:message="basicInfoFormError" />
+
+        <label><span>分类</span><n-select v-model:value="categoryIDsInput" multiple filterable clearable :options="categories.map(c => ({ label: c.name, value: c.id }))" :disabled="submitting" placeholder="选择分类" /></label>
 
         <label>
           <span>名称</span>

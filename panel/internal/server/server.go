@@ -168,6 +168,10 @@ func (s *Service) CreateWithSettings(ctx context.Context, input CreateServerInpu
 	if err != nil {
 		return CreatedServer{}, fmt.Errorf("read server id: %w", err)
 	}
+	categoryIDs, err := replaceCategories(ctx, tx, serverID, input.CategoryIDs, now.Unix())
+	if err != nil {
+		return CreatedServer{}, err
+	}
 	if input.Visibility == VisibilityPrivate {
 		if err := validateAccessUsers(ctx, tx, input.UserIDs); err != nil {
 			return CreatedServer{}, err
@@ -199,6 +203,7 @@ func (s *Service) CreateWithSettings(ctx context.Context, input CreateServerInpu
 
 	return CreatedServer{
 		Server: Server{
+			CategoryIDs:              categoryIDs,
 			ID:                       serverID,
 			Name:                     input.Name,
 			Vendor:                   input.Vendor,
@@ -396,6 +401,12 @@ func (s *Service) listFiltered(ctx context.Context, archived bool, userID int64,
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate servers: %w", err)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := s.loadCategories(ctx, servers); err != nil {
+		return nil, err
+	}
 	return servers, nil
 }
 
@@ -435,6 +446,11 @@ func (s *Service) Get(ctx context.Context, id int64) (Server, error) {
 	if err != nil {
 		return Server{}, fmt.Errorf("get server: %w", err)
 	}
+	values := []Server{value}
+	if err := s.loadCategories(ctx, values); err != nil {
+		return Server{}, err
+	}
+	value = values[0]
 	return value, nil
 }
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  toRefs,
+  toRefs, ref,
 } from 'vue'
 import {
   NButton,
@@ -15,7 +15,11 @@ import ServerBasicInfoForm from '../components/server/ServerBasicInfoForm.vue'
 import ServerTrafficForm from '../components/server/ServerTrafficForm.vue'
 import ServerTrafficAdjustmentForm from '../components/server/ServerTrafficAdjustmentForm.vue'
 import AgentBulkUpgradeModal from '../components/server/AgentBulkUpgradeModal.vue'
-const props = defineProps<{ model: ServersViewState; active: boolean }>()
+import ServerCategoryManager from '../components/server/ServerCategoryManager.vue'
+import type { ServerCategory } from '../types/server'
+const props = withDefaults(defineProps<{ model: ServersViewState; active: boolean; categories?: ServerCategory[] }>(), { categories: () => [] })
+const emit = defineEmits<{ 'categories-changed': [] }>()
+const categoriesOpen = ref(false)
 const {
   serverListMode,
   state,
@@ -30,6 +34,7 @@ const {
 <template>
 <template v-if="active">
           <div class="admin-nav server-list-nav" aria-label="服务器列表">
+            <n-button v-if="state?.user?.role === 'admin'" size="small" @click="categoriesOpen = true">分类管理</n-button>
             <n-button
               size="small"
               :type="serverListMode === 'active' ? 'primary' : 'default'"
@@ -63,11 +68,12 @@ const {
             </n-button>
           </div>
 
-      <ServerList :model="model" />
-      <ServerForm :model="model" />
+      <ServerList :model="model" :categories="categories" />
+      <ServerForm :model="model" :categories="categories" />
+      <ServerCategoryManager v-if="state?.user?.role === 'admin'" v-model:show="categoriesOpen" :categories="categories" :servers="model.servers" @changed="emit('categories-changed')" />
     </template>
-<ServerDetail :model="model" />
-<ServerBasicInfoForm :model="model" />
+<ServerDetail :model="model" :categories="categories" />
+<ServerBasicInfoForm :model="model" :categories="categories" />
 <ServerTrafficForm :model="model" />
 <ServerTrafficAdjustmentForm :model="model" />
 <AgentBulkUpgradeModal :model="model" />

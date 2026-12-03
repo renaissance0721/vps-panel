@@ -91,6 +91,9 @@ func schemaStatements() []string {
 			updated_at INTEGER NOT NULL
 		)`,
 		chinaInboundWhitelistStatement,
+		serverCategoriesStatement,
+		serverCategoryAssignmentsStatement,
+		serverCategoryAssignmentsIndexStatement,
 		`CREATE TABLE IF NOT EXISTS server_access (
 			server_id INTEGER NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
 			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

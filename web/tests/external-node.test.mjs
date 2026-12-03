@@ -24,7 +24,7 @@ test('代理节点页同时展示受管节点和外部节点管理', async () =>
   const externalNodes = await readFile(new URL('../src/components/proxy/ExternalNodeManager.vue', import.meta.url), 'utf8')
 
   assert.match(view, /<ExternalNodeManager\s*\/>/)
-  assert.match(proxyList, /<n-card[^>]*title="受管节点"[\s\S]*<template #header-extra>[\s\S]*proxy-header-search[\s\S]*新增代理节点[\s\S]*<div v-if="loading"/)
+  assert.match(proxyList, /<n-card[^>]*title="面板节点"[\s\S]*<template #header-extra>[\s\S]*proxy-header-search[\s\S]*新增代理节点[\s\S]*<div v-if="loading"/)
   assert.doesNotMatch(proxyList, /class="proxy-toolbar"/)
   assert.match(externalNodes, /title="外部节点"/)
   assert.match(externalNodes, />导入外部节点</)

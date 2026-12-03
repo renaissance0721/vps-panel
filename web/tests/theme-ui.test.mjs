@@ -97,3 +97,20 @@ test('布尔型选项统一使用 NSwitch，真正的账号和节点多选保留
   assert.match(basicInfo, /允许访问的管理账号[\s\S]*type="checkbox"/)
   assert.match(subscriptions, /包含节点[\s\S]*type="checkbox"/)
 })
+
+test('二级编辑弹窗关闭返回详情，客户端区分个人与订阅，中转顶栏对齐且无重复标题', async () => {
+  const [relayView, proxyDetail, externalNodes, clientList] = await Promise.all([
+    source('views/RelaysView.vue'),
+    source('components/proxy/ProxyDetail.vue'),
+    source('components/proxy/ExternalNodeManager.vue'),
+    source('components/proxy/ClientList.vue'),
+  ])
+  assert.doesNotMatch(relayView, /<n-card title="中转"/)
+  assert.match(relayView, /class="relay-header-bar"[\s\S]*class="subscription-tabs relay-header-tabs"[\s\S]*class="relay-toolbar relay-header-toolbar"/)
+  assert.match(relayView, /@close="detailEditing \? cancelDetailEdit\(\) : \(detailOpen = false\)"/)
+  assert.match(proxyDetail, /@close="proxyDetailEditing \? cancelProxyDetailEdit\(\) : \(proxyDetailOpen = false\)"/)
+  assert.match(externalNodes, /@close="detailEditing \? cancelDetailEdit\(\) : setDetailOpen\(false\)"/)
+  assert.match(clientList, /aria-label="客户端分类"/)
+  assert.match(clientList, /个人 \{\{ personalClients\.length \}\}/)
+  assert.match(clientList, /订阅 \{\{ subscriptionClients\.length \}\}/)
+})

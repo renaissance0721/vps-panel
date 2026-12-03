@@ -709,18 +709,20 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
 <template>
 <ErrorDialog v-model:message="error" />
 
-  <n-card title="中转" :bordered="true">
-    <div class="subscription-tabs" role="tablist" aria-label="中转分类">
-      <n-button role="tab" :aria-selected="category === 'local'" :type="category === 'local' ? 'primary' : 'default'" :disabled="reorderingID !== null" @click="category = 'local'">本地中转 {{ relays.filter(value => !value.subscription_published).length }}</n-button>
-      <n-button role="tab" :aria-selected="category === 'published'" :type="category === 'published' ? 'primary' : 'default'" :disabled="reorderingID !== null" @click="category = 'published'">订阅发布 {{ relays.filter(value => value.subscription_published).length }}</n-button>
-    </div>
-    <n-alert v-if="category === 'published'" class="page-alert" type="info">此类中转由订阅管理中的发布节点自动创建和维护，请前往「订阅管理 → 发布节点」修改。</n-alert>
-    <div class="relay-toolbar">
-      <n-input v-model:value="search" clearable placeholder="搜索名称、服务器、入口地址或目标" />
-      <div v-if="category === 'local'" class="relay-toolbar-actions">
-        <n-button type="primary" :disabled="!hasRelayServer" :title="hasRelayServer ? undefined : '当前没有支持 Realm 中转的服务器'" @click="openCreate">新增中转</n-button>
+  <n-card :bordered="true">
+    <div class="relay-header-bar">
+      <div class="subscription-tabs relay-header-tabs" role="tablist" aria-label="中转分类">
+        <n-button role="tab" :aria-selected="category === 'local'" :type="category === 'local' ? 'primary' : 'default'" :disabled="reorderingID !== null" @click="category = 'local'">本地中转 {{ relays.filter(value => !value.subscription_published).length }}</n-button>
+        <n-button role="tab" :aria-selected="category === 'published'" :type="category === 'published' ? 'primary' : 'default'" :disabled="reorderingID !== null" @click="category = 'published'">订阅发布 {{ relays.filter(value => value.subscription_published).length }}</n-button>
+      </div>
+      <div class="relay-toolbar relay-header-toolbar">
+        <n-input v-model:value="search" clearable placeholder="搜索名称、服务器、入口地址或目标" />
+        <div v-if="category === 'local'" class="relay-toolbar-actions">
+          <n-button type="primary" :disabled="!hasRelayServer" :title="hasRelayServer ? undefined : '当前没有支持 Realm 中转的服务器'" @click="openCreate">新增中转</n-button>
+        </div>
       </div>
     </div>
+    <n-alert v-if="category === 'published'" class="page-alert" type="info">此类中转由订阅管理中的发布节点自动创建和维护，请前往「订阅管理 → 发布节点」修改。</n-alert>
     <div v-if="loading" class="loading-row"><n-spin size="small" /><span>正在加载中转规则…</span></div>
     <n-empty v-else-if="filteredRelays.length === 0" description="当前没有中转规则" />
     <div v-else class="server-table-wrap">
@@ -864,7 +866,7 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
   </n-modal>
 
   <n-modal v-if="selectedRelay" v-model:show="detailOpen" :mask-closable="!detailEditing || !submitting" @after-leave="detailEditing = false">
-    <n-card class="relay-detail-card" :title="detailEditing ? '编辑中转' : '中转详情'" :bordered="false" closable @close="detailOpen = false">
+    <n-card class="relay-detail-card" :title="detailEditing ? '编辑中转' : '中转详情'" :bordered="false" closable @close="detailEditing ? cancelDetailEdit() : (detailOpen = false)">
       <template #header-extra>
         <template v-if="!detailEditing">
           <n-button v-if="!selectedRelay.owner_username && !selectedRelay.subscription_published" size="small" secondary @click="startDetailEdit(selectedRelay)">编辑</n-button>

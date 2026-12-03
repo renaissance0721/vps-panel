@@ -58,7 +58,7 @@ function componentStatus(value: string | undefined) {
 
 <template>
 <n-modal v-if="selectedProxy" v-model:show="proxyDetailOpen" :mask-closable="!proxyDetailEditing || !submitting">
-    <n-card class="proxy-detail-card" :title="proxyDetailEditing ? '编辑代理节点' : '代理节点详情'" :bordered="false" closable @close="proxyDetailOpen = false">
+    <n-card class="proxy-detail-card" :title="proxyDetailEditing ? '编辑代理节点' : '代理节点详情'" :bordered="false" closable @close="proxyDetailEditing ? cancelProxyDetailEdit() : (proxyDetailOpen = false)">
       <template #header-extra>
         <n-button v-if="!proxyDetailEditing" size="small" secondary @click="startProxyDetailEdit(selectedProxy)">编辑</n-button>
       </template>

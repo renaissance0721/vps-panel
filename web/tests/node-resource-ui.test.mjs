@@ -138,7 +138,7 @@ test('受管节点分类内搜索、用途表单和包含隐藏行的排序', as
   assert.equal(model.nodeRole.value, 'direct')
   assert.deepEqual(model.filteredProxies.value.map(row => row.id), [3, 2, 1])
   const html = await renderToString(createSSRApp(ProxyList, { model: reactive(model) }))
-  assert.match(html, /aria-label="受管节点用途"/)
+  assert.match(html, /aria-label="面板节点用途"/)
   assert.match(html, /managed-3/); assert.doesNotMatch(html, /managed-4/)
   model.search.value = 'managed-4'
   assert.equal(model.filteredProxies.value.length, 0)

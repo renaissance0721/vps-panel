@@ -373,7 +373,7 @@ onUnmounted(() => {
   </n-modal>
 
   <n-modal :show="detailOpen" :mask-closable="!detailLoading && (!detailEditing || !submitting)" @update:show="setDetailOpen">
-    <n-card class="external-node-detail-card" :title="detailEditing ? '编辑外部节点' : '外部节点详情'" :bordered="false" closable @close="setDetailOpen(false)">
+    <n-card class="external-node-detail-card" :title="detailEditing ? '编辑外部节点' : '外部节点详情'" :bordered="false" closable @close="detailEditing ? cancelDetailEdit() : setDetailOpen(false)">
       <template #header-extra>
         <n-button v-if="!detailEditing && (selectedShare?.landing.owned_by_me || selectedLanding?.owned_by_me)" size="small" secondary @click="startDetailEdit(selectedShare?.landing ?? selectedLanding!)">编辑</n-button>
       </template>

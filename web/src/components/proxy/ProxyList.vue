@@ -127,7 +127,7 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
 <ErrorDialog v-model:message="error" />
   <ErrorDialog v-model:message="selectedError" />
 
-  <n-card class="managed-node-card" title="受管节点" :bordered="true">
+  <n-card class="managed-node-card" title="面板节点" :bordered="true">
     <template #header-extra>
       <div class="proxy-header-actions">
         <n-input v-model:value="search" class="proxy-header-search" clearable placeholder="搜索名称、服务器、入口地址或安全层" />
@@ -136,7 +136,7 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
         </n-button>
       </div>
     </template>
-    <div class="subscription-tabs" role="tablist" aria-label="受管节点用途">
+    <div class="subscription-tabs" role="tablist" aria-label="面板节点用途">
       <n-button role="tab" :aria-selected="nodeRole === 'direct'" :type="nodeRole === 'direct' ? 'primary' : 'default'" :disabled="reorderingID !== null" @click="nodeRole = 'direct'">直连节点 {{ proxies.filter(value => value.node_role === 'direct').length }}</n-button>
       <n-button role="tab" :aria-selected="nodeRole === 'landing'" :type="nodeRole === 'landing' ? 'primary' : 'default'" :disabled="reorderingID !== null" @click="nodeRole = 'landing'">落地节点 {{ proxies.filter(value => value.node_role === 'landing').length }}</n-button>
     </div>

@@ -344,6 +344,8 @@ Server 的公开可见性不赋予拼车用户管理权限。具体敏感操作�
 
 MCP 使用 Go SDK 的无状态 Streamable HTTP 处理 `/mcp`，管理接口使用管理员 Session，MCP Bearer Token 不可访问管理接口。令牌仅保存 SHA-256，每次请求重新检查开关、过期 / 撤销状态和所属账号当前管理员角色；写工具还要求 `read_write` 和独立写开关。旧审批计划不再可执行，迁移将历史待处理计划标记撤销，并把旧的单能力读写令牌降为只读，保留历史审计。直接写工具复用现有资源校验和业务处理，输出白名单字段并区分持久化与 Agent 同步；重命名支持 `dry_run`。项目级 Skill 见 [.agents/skills/vps-panel](.agents/skills/vps-panel/SKILL.md)。生产反向代理配置与连接方法见 [README](README.md#mcp-集成)。
 
+MCP 分类管理及排序复用服务器分类业务；远程订阅管理按所有者隔离，导入内容视为敏感输入，普通结果只返回来源和节点摘要。探针、服务器白名单及 Proxy / Relay 查询继续复用原有管理权限和 Server ACL。白名单写入区分保存和 Agent 同步，探针任务下发不等于网络探测成功。
+
 ## 15. Database / Migration / Backup
 
 SQLite 使用单连接、外键和 WAL。schema 定义见 [schema.go](panel/internal/database/schema.go)，版本迁移入口见 [versioned_migrations.go](panel/internal/database/versioned_migrations.go)。

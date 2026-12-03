@@ -13,6 +13,10 @@ import (
 )
 
 type mcpCreateServer struct {
+	CategoryIDs              []int64 `json:"category_ids,omitempty"`
+	TrafficCountMode         *string `json:"traffic_count_mode,omitempty"`
+	TrafficResetDay          *int    `json:"traffic_reset_day,omitempty"`
+	TrafficResetTime         *string `json:"traffic_reset_time,omitempty"`
 	Name                     string  `json:"name"`
 	Vendor                   string  `json:"vendor,omitempty"`
 	CountryOverrideCode      *string `json:"country_override_code,omitempty"`
@@ -28,24 +32,26 @@ type mcpCreateServer struct {
 	MonthlyTrafficLimitBytes *int64  `json:"monthly_traffic_limit_bytes,omitempty"`
 }
 type mcpUpdateServer struct {
-	ServerID                 int64   `json:"server_id"`
-	Name                     string  `json:"name,omitempty"`
-	Vendor                   *string `json:"vendor,omitempty"`
-	BandwidthMbps            *int64  `json:"bandwidth_mbps,omitempty"`
-	NetworkStack             *string `json:"network_stack,omitempty"`
-	CountryOverrideCode      *string `json:"country_override_code,omitempty"`
-	BoundDomainIPv4          *string `json:"bound_domain_ipv4,omitempty"`
-	BoundDomainIPv6          *string `json:"bound_domain_ipv6,omitempty"`
-	OutboundPreference       *string `json:"outbound_preference,omitempty"`
-	BlockChinaInbound        *bool   `json:"block_china_inbound,omitempty"`
-	ExpiresAt                *string `json:"expires_at,omitempty"`
-	RenewalPeriodMonths      *int    `json:"renewal_period_months,omitempty"`
-	AutoRenew                *bool   `json:"auto_renew,omitempty"`
-	MonthlyTrafficLimitBytes *int64  `json:"monthly_traffic_limit_bytes,omitempty"`
-	TrafficCountMode         *string `json:"traffic_count_mode,omitempty"`
-	TrafficResetDay          *int    `json:"traffic_reset_day,omitempty"`
-	TrafficResetTime         *string `json:"traffic_reset_time,omitempty"`
-	DryRun                   bool    `json:"dry_run,omitempty"`
+	CategoryIDs              *[]int64 `json:"category_ids,omitempty"`
+	OwnerUserID              *int64   `json:"owner_user_id,omitempty"`
+	ServerID                 int64    `json:"server_id"`
+	Name                     string   `json:"name,omitempty"`
+	Vendor                   *string  `json:"vendor,omitempty"`
+	BandwidthMbps            *int64   `json:"bandwidth_mbps,omitempty"`
+	NetworkStack             *string  `json:"network_stack,omitempty"`
+	CountryOverrideCode      *string  `json:"country_override_code,omitempty"`
+	BoundDomainIPv4          *string  `json:"bound_domain_ipv4,omitempty"`
+	BoundDomainIPv6          *string  `json:"bound_domain_ipv6,omitempty"`
+	OutboundPreference       *string  `json:"outbound_preference,omitempty"`
+	BlockChinaInbound        *bool    `json:"block_china_inbound,omitempty"`
+	ExpiresAt                *string  `json:"expires_at,omitempty"`
+	RenewalPeriodMonths      *int     `json:"renewal_period_months,omitempty"`
+	AutoRenew                *bool    `json:"auto_renew,omitempty"`
+	MonthlyTrafficLimitBytes *int64   `json:"monthly_traffic_limit_bytes,omitempty"`
+	TrafficCountMode         *string  `json:"traffic_count_mode,omitempty"`
+	TrafficResetDay          *int     `json:"traffic_reset_day,omitempty"`
+	TrafficResetTime         *string  `json:"traffic_reset_time,omitempty"`
+	DryRun                   bool     `json:"dry_run,omitempty"`
 }
 
 type mcpServerOrder struct {
@@ -84,8 +90,27 @@ func (s *server) registerMCPServerWrites(ms *mcp.Server, identity mcpIdentity) {
 				return nil, nil, errors.New("invalid expiration date; use YYYY-MM-DD")
 			}
 		}
+		traffic := serverstore.DefaultTrafficConfig()
+		if in.TrafficCountMode != nil {
+			if *in.TrafficCountMode == "" {
+				return nil, nil, errors.New("invalid traffic settings")
+			}
+			traffic.CountMode = *in.TrafficCountMode
+		}
+		if in.TrafficResetDay != nil {
+			if *in.TrafficResetDay < 1 || *in.TrafficResetDay > 31 {
+				return nil, nil, errors.New("invalid traffic settings")
+			}
+			traffic.ResetDay = *in.TrafficResetDay
+		}
+		if in.TrafficResetTime != nil {
+			if *in.TrafficResetTime == "" {
+				return nil, nil, errors.New("invalid traffic settings")
+			}
+			traffic.ResetTime = *in.TrafficResetTime
+		}
 		s.probeMu.Lock()
-		created, err := s.servers.CreateWithSettings(ctx, serverstore.CreateServerInput{Name: in.Name, Vendor: in.Vendor, Visibility: in.Visibility, UserIDs: in.UserIDs, CreatorID: identity.user.ID, BandwidthMbps: in.BandwidthMbps, NetworkStack: in.NetworkStack, BoundDomainIPv4: in.BoundDomainIPv4, BoundDomainIPv6: in.BoundDomainIPv6, ExpiresAt: expires, RenewalPeriodMonths: in.RenewalPeriodMonths, AutoRenew: in.AutoRenew, MonthlyTrafficLimitBytes: in.MonthlyTrafficLimitBytes})
+		created, err := s.servers.CreateWithSettings(ctx, serverstore.CreateServerInput{Name: in.Name, Vendor: in.Vendor, Visibility: in.Visibility, UserIDs: in.UserIDs, CreatorID: identity.user.ID, BandwidthMbps: in.BandwidthMbps, NetworkStack: in.NetworkStack, BoundDomainIPv4: in.BoundDomainIPv4, BoundDomainIPv6: in.BoundDomainIPv6, ExpiresAt: expires, RenewalPeriodMonths: in.RenewalPeriodMonths, AutoRenew: in.AutoRenew, MonthlyTrafficLimitBytes: in.MonthlyTrafficLimitBytes, CategoryIDs: in.CategoryIDs, TrafficCountMode: traffic.CountMode, TrafficResetDay: traffic.ResetDay, TrafficResetTime: traffic.ResetTime})
 		s.probeMu.Unlock()
 		if err != nil {
 			return nil, nil, errors.New("server creation rejected: check name, vendor, and access settings")
@@ -99,7 +124,7 @@ func (s *server) registerMCPServerWrites(ms *mcp.Server, identity mcpIdentity) {
 		s.recordAudit(req, identity.user, "server.create", "server", created.ID, "通过 MCP 创建服务器")
 		return nil, map[string]any{"saved": true, "server": mcpServerSummary(created.Server), "agent_enrollment": "not enrolled; generate an installation command in the Panel"}, nil
 	})
-	mcp.AddTool(ms, mcpWriteDef("update_server", "Update one or more server setting groups (name, vendor, country, network, domains, expiry, traffic, or outbound). dry_run previews renaming only.", true), func(ctx context.Context, _ *mcp.CallToolRequest, in mcpUpdateServer) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(ms, mcpWriteDef("update_server", "Update server settings including categories and owner. dry_run previews renaming only.", true), func(ctx context.Context, request *mcp.CallToolRequest, in mcpUpdateServer) (*mcp.CallToolResult, any, error) {
 		if err := s.requireMCPWrite(ctx, identity); err != nil {
 			return nil, nil, err
 		}
@@ -111,6 +136,16 @@ func (s *server) registerMCPServerWrites(ms *mcp.Server, identity mcpIdentity) {
 			return nil, nil, errors.New("server unavailable")
 		}
 		groups := []map[string]any{}
+		if in.CategoryIDs != nil {
+			groups = append(groups, map[string]any{"category_ids": *in.CategoryIDs})
+		}
+		var rawFields map[string]json.RawMessage
+		if err := json.Unmarshal(request.Params.Arguments, &rawFields); err != nil {
+			return nil, nil, errors.New("invalid request")
+		}
+		if owner, present := rawFields["owner_user_id"]; present {
+			groups = append(groups, map[string]any{"owner_user_id": owner})
+		}
 		if in.Name != "" {
 			groups = append(groups, map[string]any{"name": in.Name})
 		}
@@ -195,7 +230,7 @@ func (s *server) registerMCPServerWrites(ms *mcp.Server, identity mcpIdentity) {
 				return nil, nil, err
 			}
 		}
-		out := map[string]any{"saved": true, "server": mcpPublicEntity(result["server"], "id", "name", "vendor", "status", "bandwidth_mbps", "network_stack", "country_override_code"), "agent_sync_required": in.OutboundPreference != nil || in.BlockChinaInbound != nil}
+		out := map[string]any{"saved": true, "server": mcpPublicEntity(result["server"], "id", "name", "category_ids", "owner_user_id", "vendor", "status", "bandwidth_mbps", "network_stack", "country_override_code"), "agent_sync_required": in.OutboundPreference != nil || in.BlockChinaInbound != nil}
 		if in.OutboundPreference != nil || in.BlockChinaInbound != nil {
 			out["agent_sync"] = s.mcpSync(ctx, identity.user, v.ID)
 		}

@@ -19,6 +19,10 @@ type mcpTrafficTarget struct {
 	ServerID        int64 `json:"server_id"`
 	TargetUsedBytes int64 `json:"target_used_bytes"`
 }
+type mcpAgentEnrollment struct {
+	ServerID int64  `json:"server_id"`
+	Variant  string `json:"variant,omitempty" jsonschema:"Agent variant: standard, lite, or probe"`
+}
 
 func mcpTrafficSummary(v serverstore.Server) map[string]any {
 	out := map[string]any{"server_id": v.ID, "traffic_used_bytes": nil, "monthly_traffic_limit_bytes": v.MonthlyTrafficLimitBytes, "traffic_count_mode": v.TrafficCountMode, "traffic_reset_day": v.TrafficResetDay, "traffic_reset_time": v.TrafficResetTime, "metrics_status": "unavailable"}
@@ -92,18 +96,26 @@ func (s *server) registerMCPP0ServerTools(ms *mcp.Server, identity mcpIdentity) 
 		}
 		return nil, map[string]any{"server_id": v.ID, "status": v.Status, "implementation": v.AgentImplementation, "version": v.AgentVersion, "api_version": v.AgentAPIVersion, "capabilities": v.AgentCapabilities, "last_seen_at": v.LastSeenAt, "self_upgrade_supported": v.AgentVersion != "" && agentcontrol.CanSelfUpgrade(v.AgentImplementation, v.AgentAPIVersion, v.AgentCapabilities), "upgrade_target": v.AgentUpgradeTarget, "upgrade_status": v.AgentUpgradeStatus, "upgrade_error": mcpRedactedAgentError(v.AgentUpgradeError), "desired_version": v.DesiredStateVersion, "applied_version": v.AgentAppliedConfigVersion, "config_sync_status": v.AgentConfigSyncStatus, "config_sync_error": mcpRedactedAgentError(v.AgentConfigSyncError), "config_synced_at": v.AgentConfigSyncedAt, "diagnostics": mcpAgentDiagnostics(v, s.panelVersion)}, nil
 	})
-	mcp.AddTool(ms, mcpWriteDef("create_agent_enrollment", "Create sensitive one-time Agent enrollment command for one server using the configured public Panel domain.", true), func(ctx context.Context, _ *mcp.CallToolRequest, in mcpServerID) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(ms, mcpWriteDef("create_agent_enrollment", "Create sensitive one-time Agent enrollment command for one server using the configured public Panel domain.", true), func(ctx context.Context, _ *mcp.CallToolRequest, in mcpAgentEnrollment) (*mcp.CallToolResult, any, error) {
 		if err := s.requireMCPWrite(ctx, identity); err != nil {
 			return nil, nil, err
 		}
 		if !validPanelDomain(s.backup.Domain) {
 			return nil, nil, errors.New("a trusted configured public Panel domain is required")
 		}
+		if in.Variant != "" && in.Variant != "standard" && in.Variant != "lite" && in.Variant != "probe" {
+			return nil, nil, errors.New("invalid Agent variant")
+		}
 		out, err := s.mcpInvoke(ctx, identity.user, "POST", in.ServerID, nil, s.createEnrollment)
 		if err != nil {
 			return nil, nil, err
 		}
 		s.mcpAuditAction(ctx, identity, "agent.enrollment.create", "server", in.ServerID)
+		if in.Variant == "lite" || in.Variant == "probe" {
+			if command, ok := out["agent_installation_command"].(string); ok {
+				out["agent_installation_command"] = command + " --variant " + in.Variant
+			}
+		}
 		return nil, map[string]any{"server_id": in.ServerID, "enrollment_token_expires_at": out["enrollment_token_expires_at"], "agent_installation_command": out["agent_installation_command"]}, nil
 	})
 	mcp.AddTool(ms, mcpWriteDef("upgrade_server_agent", "Request an official Agent upgrade; upgrading is not completion. Recheck get_agent_status.", true), func(ctx context.Context, _ *mcp.CallToolRequest, in mcpServerID) (*mcp.CallToolResult, any, error) {

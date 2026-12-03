@@ -200,8 +200,13 @@ func (s *server) registerMCPTools(ms *mcp.Server, identity mcpIdentity) {
 		out := mcpServerSummary(v)
 		out["agent_version"] = v.AgentVersion
 		out["last_seen_at"] = v.LastSeenAt
+		out["bound_domain_ipv4"], out["bound_domain_ipv6"] = v.BoundDomainIPv4, v.BoundDomainIPv6
+		out["outbound_preference"], out["block_china_inbound"] = v.OutboundPreference, v.BlockChinaInbound
+		out["china_inbound_whitelist_configured"] = v.ChinaInboundWhitelistConfigured
+		out["owner_user_id"], out["renewal_period_months"] = v.OwnerUserID, v.RenewalPeriodMonths
+		out["monthly_traffic_limit_bytes"], out["decommission_status"] = v.MonthlyTrafficLimitBytes, v.DecommissionStatus
 		if v.SystemInfo != nil {
-			out["system_info"] = map[string]any{"os_name": v.SystemInfo.OSName, "os_version": v.SystemInfo.OSVersion, "arch": v.SystemInfo.Arch, "reported_at": v.SystemInfo.ReportedAt}
+			out["system_info"] = map[string]any{"os_name": v.SystemInfo.OSName, "os_version": v.SystemInfo.OSVersion, "arch": v.SystemInfo.Arch, "reported_at": v.SystemInfo.ReportedAt, "hostname": v.SystemInfo.Hostname, "kernel": v.SystemInfo.Kernel, "public_ipv4": v.SystemInfo.PublicIPv4, "public_ipv6": v.SystemInfo.PublicIPv6}
 		}
 		return nil, out, nil
 	})

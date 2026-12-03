@@ -1,5 +1,30 @@
 // Matches the MCP tool registrations and read-only annotations in panel/internal/api.
 export const mcpTools = [
+  {"name": "list_server_categories", "description": "List server categories in display order.", "write": false, "domain": "服务器分类"},
+  {"name": "create_server_category", "description": "Create a server category.", "write": true, "domain": "服务器分类"},
+  {"name": "rename_server_category", "description": "Rename a server category.", "write": true, "domain": "服务器分类"},
+  {"name": "delete_server_category", "description": "Delete a category after checking expected_name; servers remain.", "write": true, "domain": "服务器分类"},
+  {"name": "set_server_category_order", "description": "Set all category IDs in order; dry_run validates only.", "write": true, "domain": "服务器分类"},
+  {"name": "list_remote_subscriptions", "description": "List your airport sources without URLs or credentials.", "write": false, "domain": "机场订阅"},
+  {"name": "get_remote_subscription", "description": "Get an owned airport source without its URL or credentials.", "write": false, "domain": "机场订阅"},
+  {"name": "list_remote_subscription_nodes", "description": "List non-sensitive airport node summaries.", "write": false, "domain": "机场订阅"},
+  {"name": "create_remote_subscription", "description": "Create an owned airport source; never return the URL.", "write": true, "domain": "机场订阅"},
+  {"name": "update_remote_subscription", "description": "Update an owned airport source; omit fields to preserve them.", "write": true, "domain": "机场订阅"},
+  {"name": "delete_remote_subscription", "description": "Delete an owned airport source after checking expected_name.", "write": true, "domain": "机场订阅"},
+  {"name": "refresh_remote_subscription", "description": "Refresh the cached airport source.", "write": true, "domain": "机场订阅"},
+  {"name": "test_remote_subscription", "description": "Test a saved source by ID or new URL without saving or returning the URL.", "write": true, "domain": "机场订阅"},
+  {"name": "import_remote_subscription", "description": "Import subscription content into an owned airport source; content may contain credentials.", "write": true, "domain": "机场订阅"},
+  {"name": "get_server_china_whitelist", "description": "Get an accessible server's China inbound whitelist.", "write": false, "domain": "服务器与概览"},
+  {"name": "set_server_china_whitelist", "description": "Replace an accessible server's China inbound whitelist.", "write": true, "domain": "服务器与概览"},
+  {"name": "list_monitor_probes", "description": "List monitor probes and accessible server assignments.", "write": false, "domain": "监控探针"},
+  {"name": "create_monitor_probe", "description": "Create a monitor probe.", "write": true, "domain": "监控探针"},
+  {"name": "update_monitor_probe", "description": "Update a monitor probe, preserving omitted settings.", "write": true, "domain": "监控探针"},
+  {"name": "delete_monitor_probe", "description": "Delete a monitor probe after checking expected_name.", "write": true, "domain": "监控探针"},
+  {"name": "get_server_probe_assignments", "description": "Get probe assignments for an accessible server.", "write": false, "domain": "监控探针"},
+  {"name": "set_server_probe_assignments", "description": "Replace probe assignments for an accessible server.", "write": true, "domain": "监控探针"},
+  {"name": "get_proxy", "description": "Get non-sensitive configuration of an accessible proxy.", "write": false, "domain": "代理与客户端"},
+  {"name": "get_relay", "description": "Get non-sensitive details of an accessible relay.", "write": false, "domain": "中转与外部节点"},
+  {"name": "list_relay_clients", "description": "List relay client summaries without share credentials.", "write": false, "domain": "中转与外部节点"},
   {
     "name": "get_proxy_client",
     "description": "Get accessible Client details without credentials.",
@@ -284,7 +309,7 @@ export const mcpTools = [
   },
   {
     "name": "update_server",
-    "description": "Update one server setting group (name, network, domains, expiry, traffic, or outbound). dry_run previews renaming only.",
+    "description": "Update server settings including categories and owner. dry_run previews renaming only.",
     "write": true,
     "domain": "服务器与概览"
   },
@@ -332,7 +357,7 @@ export const mcpTools = [
   },
   {
     "name": "update_personal_subscription",
-    "description": "Update personal subscription fields; changes may contain name, subscription_title, enabled, client_name, routing_preset_id, mihomo_template_id, shadowrocket_template_id. Omit unchanged fields; null clears template IDs.",
+    "description": "Update personal subscription fields; changes may contain name, subscription_title, enabled, client_name, routing_preset_id, mihomo_template_id, shadowrocket_template_id, airport_dns_source_id. Omit unchanged fields; null clears optional IDs.",
     "write": true,
     "domain": "个人订阅"
   },

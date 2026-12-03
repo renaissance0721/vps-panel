@@ -43,6 +43,7 @@ func mcpBounds(limit, offset, n int) (int, int, error) {
 func mcpDef(name, description string) *mcp.Tool {
 	return &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}
 }
+
 const mcpServerInstructions = "You are connected to VPS Panel via MCP. STRICT RULE: NEVER open, navigate, click, or automate the user's web browser or Panel web UI (and never forge browser sessions or scrape Panel HTML) as a primary method or fallback. Always use registered MCP tools only. If a requested action is unavailable in the registered MCP tools or denied by permissions, report the limitation clearly to the user and stop."
 
 func (s *server) mcpServer(identity mcpIdentity, requestID string) *mcp.Server {
@@ -64,6 +65,8 @@ func (s *server) mcpServer(identity mcpIdentity, requestID string) *mcp.Server {
 				case "list_subscription_users", "get_subscription_user", "update_subscription_user", "reset_subscription_user_traffic", "regenerate_subscription_user_token", "preview_subscription_user_mihomo", "list_routing_presets", "get_routing_preset", "create_routing_preset", "update_routing_preset", "delete_routing_preset", "list_subscription_templates", "get_subscription_template", "create_subscription_template", "update_subscription_template", "delete_subscription_template", "get_builtin_mihomo_configuration", "get_builtin_shadowrocket_configuration", "get_effective_mihomo_configuration":
 					name = call.Params.Name
 				case "get_routing_ini", "validate_routing_ini", "preview_routing_ini", "create_routing_from_ini", "update_routing_from_ini":
+					name = call.Params.Name
+				case "list_server_categories", "create_server_category", "rename_server_category", "delete_server_category", "set_server_category_order", "list_remote_subscriptions", "get_remote_subscription", "list_remote_subscription_nodes", "create_remote_subscription", "update_remote_subscription", "delete_remote_subscription", "refresh_remote_subscription", "test_remote_subscription", "import_remote_subscription", "get_server_china_whitelist", "set_server_china_whitelist", "list_monitor_probes", "create_monitor_probe", "update_monitor_probe", "delete_monitor_probe", "get_server_probe_assignments", "set_server_probe_assignments", "get_proxy", "get_relay", "list_relay_clients":
 					name = call.Params.Name
 				}
 			}
@@ -92,6 +95,7 @@ func (s *server) mcpServer(identity mcpIdentity, requestID string) *mcp.Server {
 	s.registerMCPSubscriptionRouting(ms, identity)
 	s.registerMCPRoutingINI(ms, identity)
 	s.registerMCPSubscriptionTemplates(ms, identity)
+	s.registerMCPCoreBusiness(ms, identity)
 	s.registerMCPWriteTools(ms, identity)
 	return ms
 }
@@ -128,7 +132,7 @@ func (s *server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	trustedProxyHost := validPanelDomain(s.backup.Domain) &&
 		(strings.EqualFold(r.Host, s.backup.Domain) || strings.EqualFold(r.Host, s.backup.Domain+":443")) &&
 		requestPeerIP(r.RemoteAddr).IsLoopback()
-	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return ms }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 64 << 10, DisableLocalhostProtection: trustedProxyHost})
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return ms }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 6 << 20, DisableLocalhostProtection: trustedProxyHost})
 	w.Header().Set("Cache-Control", "no-store")
 	h.ServeHTTP(w, r)
 }
@@ -154,7 +158,7 @@ func mcpServerSummary(v serverstore.Server) map[string]any {
 	if v.CountryOverrideCode != nil {
 		country = *v.CountryOverrideCode
 	}
-	return map[string]any{"id": v.ID, "name": v.Name, "vendor": v.Vendor, "status": v.Status, "country_code": country, "bandwidth_mbps": v.BandwidthMbps, "network_stack": v.NetworkStack, "expires_at": v.ExpiresAt, "auto_renew": v.AutoRenew, "updated_at": v.UpdatedAt}
+	return map[string]any{"id": v.ID, "name": v.Name, "category_ids": append([]int64{}, v.CategoryIDs...), "vendor": v.Vendor, "status": v.Status, "country_code": country, "bandwidth_mbps": v.BandwidthMbps, "network_stack": v.NetworkStack, "expires_at": v.ExpiresAt, "auto_renew": v.AutoRenew, "updated_at": v.UpdatedAt}
 }
 func (s *server) mcpAuditLogs(w http.ResponseWriter, r *http.Request, _ auth.User) {
 	rows, err := s.db.QueryContext(r.Context(), `SELECT a.id,t.name,a.tool_name,a.called_at,a.duration_ms,a.success,a.error_code FROM mcp_audit_logs a JOIN mcp_tokens t ON t.id=a.token_id ORDER BY a.id DESC LIMIT 100`)

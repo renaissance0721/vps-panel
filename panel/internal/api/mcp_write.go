@@ -75,6 +75,7 @@ func (s *server) mcpInvoke(ctx context.Context, user auth.User, method string, i
 		return nil, errors.New("invalid request")
 	}
 	req.SetPathValue("id", strconv.FormatInt(id, 10))
+	req.SetPathValue("server_id", strconv.FormatInt(id, 10))
 	req.Header.Set("Content-Type", "application/json")
 	response := &mcpResponseWriter{header: make(http.Header)}
 	handler(response, req, user)

@@ -199,6 +199,18 @@ test('工具清单与后端注册和只读标注保持一致', async () => {
   assert.match(html, new RegExp(`只读 ${bindings.readCount} · 写操作 ${bindings.writeCount}`))
 })
 
+test('核心业务工具及更新字段说明完整', async () => {
+  const { mcpTools } = await loader.ssrLoadModule('/src/mcpTools.ts')
+  const byName = new Map(mcpTools.map(tool => [tool.name, tool]))
+  for (const name of ['list_server_categories', 'set_server_category_order', 'list_remote_subscriptions', 'import_remote_subscription', 'get_server_china_whitelist', 'set_server_china_whitelist', 'list_monitor_probes', 'set_server_probe_assignments', 'get_proxy', 'get_relay', 'list_relay_clients']) {
+    assert.ok(byName.has(name), `missing ${name}`)
+  }
+  assert.equal(byName.get('list_remote_subscriptions').write, false)
+  assert.equal(byName.get('import_remote_subscription').write, true)
+  assert.match(byName.get('update_server').description, /categories and owner/)
+  assert.match(byName.get('update_personal_subscription').description, /airport_dns_source_id/)
+})
+
 test('客户端、令牌及折叠区域呈现正确的状态，窄屏样式可用', async () => {
   const initial = await mount(value => { value.loaded.value = true })
   assert.match(initial.html, /还没有访问令牌/)

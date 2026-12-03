@@ -121,6 +121,7 @@ type PersonalNode = {
 }
 type PersonalSubscription = {
   id: number
+  airport_dns_source_id: number | null
   name: string
   subscription_title: string
   enabled: boolean
@@ -258,6 +259,10 @@ const personalClientName = ref('')
 const personalRoutingPresetID = ref(0)
 const personalMihomoTemplateID = ref(0)
 const personalShadowrocketTemplateID = ref(0)
+const personalAirportDNSSourceID = ref(0)
+const personalAirportDNSSources = ref<Array<{ id: number; name: string; enabled: boolean; hosts_status: string }>>([])
+const personalAirportDNSSourcesError = ref('')
+const selectedAirportDNSSource = computed(() => personalAirportDNSSources.value.find(source => source.id === personalAirportDNSSourceID.value))
 const personalNodes = ref<PersonalNode[]>([])
 const personalRoutingBindings = ref<RoutingBindings>({})
 const personalRoutingEditorExpanded = ref(false)
@@ -694,6 +699,8 @@ function openCreatePersonal() {
   personalRoutingPresetID.value = defaultRoutingPreset.value?.id ?? routingPresets.value.find((value) => value.enabled)?.id ?? 0
   personalMihomoTemplateID.value = 0
   personalShadowrocketTemplateID.value = 0
+  personalAirportDNSSourceID.value = 0
+  void loadAirportDNSSources()
   personalNodes.value = []
   personalRoutingBindings.value = {}
   personalSources.value = []
@@ -714,13 +721,25 @@ async function openEditPersonal(value: PersonalSubscription) {
     personalRoutingPresetID.value = current.routing_preset_id
     personalMihomoTemplateID.value = current.mihomo_template_id ?? 0
     personalShadowrocketTemplateID.value = current.shadowrocket_template_id ?? 0
+    personalAirportDNSSourceID.value = current.airport_dns_source_id ?? 0
     personalNodes.value = clonePersonalNodes(current.nodes)
     personalRoutingBindings.value = cloneRoutingBindings(current.routing_bindings)
     resetPersonalEditorUI()
     personalFormError.value = ''
     personalModalOpen.value = true
-    await loadPersonalSources()
+    await Promise.all([loadPersonalSources(), loadAirportDNSSources()])
   })
+}
+
+async function loadAirportDNSSources() {
+  personalAirportDNSSourcesError.value = ''
+  try {
+    const response = await api<{ sources: Array<{ id: number; name: string; enabled: boolean; hosts_status: string }> }>('/api/remote-subscriptions')
+    personalAirportDNSSources.value = response.sources ?? []
+  } catch {
+    personalAirportDNSSources.value = []
+    personalAirportDNSSourcesError.value = '无法加载机场域名映射来源，请重新打开编辑窗口。'
+  }
 }
 
 async function togglePersonalSourceAdder() {
@@ -867,6 +886,7 @@ async function savePersonal() {
       routing_preset_id: personalRoutingPresetID.value,
       mihomo_template_id: personalMihomoTemplateID.value || null,
       shadowrocket_template_id: personalShadowrocketTemplateID.value || null,
+      airport_dns_source_id: personalAirportDNSSourceID.value || null,
     }
     if (id !== undefined) {
       const response = await api<{ personal_subscription: PersonalSubscription }>(`/api/personal-subscriptions/${id}`, { method: 'PATCH', body: JSON.stringify(body) })
@@ -1874,6 +1894,7 @@ onUnmounted(() => {
     <p v-if="editingPersonal && personalRoutingPresetID !== editingPersonal.routing_preset_id && Object.keys(editingPersonal.shadowrocket_defaults ?? {}).length" class="form-help">保存新分流方案时会清除原方案的 Shadowrocket 默认策略。</p>
     <h3>客户端模板</h3>
     <label><span>Mihomo 模板</span><select v-model.number="personalMihomoTemplateID" class="settings-input"><option :value="0">内置默认 Mihomo 模板</option><option v-for="value in selectablePersonalTemplates" :key="value.id" :value="value.id">{{ value.name }}</option></select></label>
+    <label><span>机场节点域名映射（Mihomo）</span><select v-model.number="personalAirportDNSSourceID" class="settings-input" :disabled="!!personalAirportDNSSourcesError"><option :value="0">不使用</option><option v-for="source in personalAirportDNSSources" :key="source.id" :value="source.id" :disabled="!source.enabled">{{ source.name }}{{ source.hosts_status === 'available' ? '' : '（需刷新完整 Mihomo 来源）' }}</option></select><small class="form-help">所选机场来源须启用且其节点已加入本订阅。仅匹配机场节点的域名映射，保留现有 DNS 上游和自建节点设置。机场需提供包含 hosts 的完整 Mihomo YAML；请预览确认模板没有冲突。</small><small v-if="selectedAirportDNSSource && selectedAirportDNSSource.hosts_status !== 'available'" class="form-help">请先刷新机场来源；手动来源需要重新导入完整 YAML。</small><small v-if="personalAirportDNSSourcesError" class="form-help">{{ personalAirportDNSSourcesError }}</small></label>
     <label><span>Shadowrocket 模板</span><select v-model.number="personalShadowrocketTemplateID" class="settings-input"><option :value="0">内置默认 Shadowrocket 模板</option><option v-for="value in selectablePersonalShadowrocketTemplates" :key="value.id" :value="value.id">{{ value.name }}</option></select></label>
     <h3>节点</h3>
     <div class="modal-actions routing-add-actions">

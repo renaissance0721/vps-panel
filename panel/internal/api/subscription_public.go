@@ -179,6 +179,8 @@ func (s *server) servePublicPersonalSubscription(w http.ResponseWriter, r *http.
 
 func subscriptionRenderErrorMessage(err error) string {
 	switch {
+	case errors.Is(err, subscriptionstore.ErrAirportDNSUnavailable), errors.Is(err, subscriptionstore.ErrAirportDNSConflict), errors.Is(err, subscriptionstore.ErrAirportDNSUnsupported):
+		return err.Error()
 	case errors.Is(err, subscriptionstore.ErrRoutingGroupEmpty):
 		return err.Error()
 	case errors.Is(err, subscriptionstore.ErrInvalidShadowrocketTemplate):

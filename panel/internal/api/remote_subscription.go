@@ -197,6 +197,8 @@ func writeRemoteSubscriptionError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusTooManyRequests, "机场订阅正在刷新或请求过于频繁")
 	case errors.Is(err, subscriptionstore.ErrRemoteChanged):
 		writeError(w, http.StatusConflict, "机场订阅已修改，请重新刷新")
+	case errors.Is(err, subscriptionstore.ErrAirportDNSReferenced):
+		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, subscriptionstore.ErrRemoteKey):
 		writeError(w, http.StatusServiceUnavailable, "机场订阅加密密钥不可用")
 	default:

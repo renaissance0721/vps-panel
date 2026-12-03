@@ -20,7 +20,7 @@ func TestServerCategoryMigration(t *testing.T) {
 			}
 			limit := len(migrations)
 			if upgrade {
-				limit--
+				limit = 54
 			}
 			for _, item := range migrations[:limit] {
 				if err := applyMigration(t.Context(), db, item); err != nil {
@@ -34,7 +34,7 @@ func TestServerCategoryMigration(t *testing.T) {
 				if _, err := db.Exec(`DROP TABLE server_category_assignments; DROP TABLE server_categories`); err != nil {
 					t.Fatal(err)
 				}
-				if err := applyMigration(t.Context(), db, migrations[len(migrations)-1]); err != nil {
+				if err := applyMigration(t.Context(), db, migrations[54]); err != nil {
 					t.Fatal(err)
 				}
 			}

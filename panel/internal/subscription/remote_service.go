@@ -51,6 +51,7 @@ type RemoteSource struct {
 	Warnings        []string   `json:"warnings"`
 	NodeCount       int        `json:"node_count"`
 	Refreshing      bool       `json:"refreshing"`
+	HostsStatus     string     `json:"hosts_status"`
 	Upload          *int64     `json:"upload"`
 	Download        *int64     `json:"download"`
 	Total           *int64     `json:"total"`
@@ -108,7 +109,7 @@ func NewRemoteService(db *sql.DB, keyPath string) *RemoteService {
 const remoteSourceSelect = `SELECT s.id,s.source_mode,s.name,s.user_agent,s.enabled,s.interval_seconds,
 	s.last_attempt_at,s.last_success_at,s.last_error,s.warnings_json,
 	(SELECT COUNT(*) FROM remote_subscription_nodes n WHERE n.source_id=s.id),
-	s.upload,s.download,s.total,s.expire,s.refresh_lease_until FROM remote_subscription_sources s`
+	s.upload,s.download,s.total,s.expire,s.refresh_lease_until,s.hosts_status FROM remote_subscription_sources s`
 
 func scanRemoteSource(row rowScanner) (RemoteSource, error) {
 	var value RemoteSource
@@ -116,7 +117,7 @@ func scanRemoteSource(row rowScanner) (RemoteSource, error) {
 	var warnings string
 	err := row.Scan(&value.ID, &value.Mode, &value.Name, &value.UserAgent, &value.Enabled, &value.IntervalSeconds,
 		&attempt, &success, &value.LastError, &warnings, &value.NodeCount,
-		&value.Upload, &value.Download, &value.Total, &value.Expire, &value.leaseUntil)
+		&value.Upload, &value.Download, &value.Total, &value.Expire, &value.leaseUntil, &value.HostsStatus)
 	if err != nil {
 		return RemoteSource{}, err
 	}
@@ -320,12 +321,18 @@ func (s *RemoteService) Delete(ctx context.Context, actor PersonalSubscriptionAc
 	if validatePersonalActor(actor) != nil {
 		return ErrRemoteNotFound
 	}
-	result, err := s.db.ExecContext(ctx, `DELETE FROM remote_subscription_sources WHERE id=? AND owner_user_id=?`, id, actor.UserID)
+	result, err := s.db.ExecContext(ctx, `DELETE FROM remote_subscription_sources WHERE id=? AND owner_user_id=? AND NOT EXISTS (SELECT 1 FROM personal_subscription_groups WHERE airport_dns_source_id = remote_subscription_sources.id)`, id, actor.UserID)
 	if err != nil {
 		return err
 	}
 	if n, _ := result.RowsAffected(); n != 1 {
-		return ErrRemoteNotFound
+		var exists int
+		if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM remote_subscription_sources WHERE id=? AND owner_user_id=?`, id, actor.UserID).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
+			return ErrRemoteNotFound
+		} else if err != nil {
+			return err
+		}
+		return ErrAirportDNSReferenced
 	}
 	return nil
 }
@@ -944,6 +951,9 @@ func (s *RemoteService) commitRemoteCache(ctx context.Context, actor PersonalSub
 	for i, node := range parsed.nodes {
 		values = append(values, node.originalName, names[i], node.payload)
 	}
+	if parsed.hostsStatus == "available" {
+		values = append(values, parsed.hostsYAML)
+	}
 	ciphertexts, err := s.secrets.EncryptManyExistingChecked(values, ciphertext)
 	if err != nil {
 		return RemoteSource{}, s.refreshFailed(ctx, actor.UserID, id, revision, claim, ErrRemoteKey)
@@ -951,6 +961,13 @@ func (s *RemoteService) commitRemoteCache(ctx context.Context, actor PersonalSub
 	encrypted := make([]encryptedNode, 0, len(parsed.nodes))
 	for i, node := range parsed.nodes {
 		encrypted = append(encrypted, encryptedNode{node.identity, ciphertexts[3*i], ciphertexts[3*i+1], node.protocol, node.format, ciphertexts[3*i+2]})
+	}
+	var hostsCiphertext any
+	if parsed.hostsStatus == "available" {
+		hostsCiphertext = ciphertexts[len(parsed.nodes)*3]
+	}
+	if parsed.hostsStatus == "" {
+		parsed.hostsStatus = "unsupported"
 	}
 	warnings, err := json.Marshal(parsed.warnings)
 	if err != nil {
@@ -963,10 +980,10 @@ func (s *RemoteService) commitRemoteCache(ctx context.Context, actor PersonalSub
 	}
 	defer tx.Rollback()
 	result, err := tx.ExecContext(ctx, `UPDATE remote_subscription_sources SET cache_generation=cache_generation+1,last_success_at=?,
-		last_error='',warnings_json=?,upload=?,download=?,total=?,expire=?,refresh_claim='',refresh_lease_until=NULL
+		last_error='',warnings_json=?,upload=?,download=?,total=?,expire=?,hosts_ciphertext=?,hosts_status=?,refresh_claim='',refresh_lease_until=NULL
 		WHERE id=? AND owner_user_id=? AND revision=? AND refresh_claim=? AND refresh_lease_until>?
 		AND EXISTS (SELECT 1 FROM users WHERE id=owner_user_id AND role IN ('admin','vip'))`,
-		s.now().UTC().Unix(), string(warnings), upload, download, total, expire, id, actor.UserID, revision, claim, s.now().UTC().Unix())
+		s.now().UTC().Unix(), string(warnings), upload, download, total, expire, hostsCiphertext, parsed.hostsStatus, id, actor.UserID, revision, claim, s.now().UTC().Unix())
 	if err != nil {
 		return RemoteSource{}, err
 	}

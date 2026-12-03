@@ -362,6 +362,7 @@ type PersonalSubscriptionActor struct {
 }
 
 type PersonalSubscription struct {
+	AirportDNSSourceID       *int64
 	ID                       int64
 	OwnerUserID              int64
 	Name                     string
@@ -416,6 +417,7 @@ type PersonalSubscriptionSource struct {
 }
 
 type CreatePersonalSubscriptionInput struct {
+	AirportDNSSourceID     *int64
 	Name                   string
 	SubscriptionTitle      string
 	Enabled                bool
@@ -426,6 +428,8 @@ type CreatePersonalSubscriptionInput struct {
 }
 
 type UpdatePersonalSubscriptionInput struct {
+	AirportDNSSourceIDSet     bool
+	AirportDNSSourceID        *int64
 	Name                      *string
 	SubscriptionTitle         *string
 	Enabled                   *bool
@@ -450,6 +454,7 @@ type SetPersonalSubscriptionNodeInput struct {
 }
 
 type ResolvedSubscriptionNode struct {
+	RemoteSourceID      int64 `json:"-"`
 	Name                string
 	Protocol            string
 	Address             string
@@ -478,6 +483,9 @@ type ResolvedSubscriptionNode struct {
 }
 
 type PersonalSubscriptionData struct {
+	AirportDNSSourceID   *int64
+	AirportDNSHosts      string
+	AirportDNSError      error
 	Title                string
 	Nodes                []ResolvedSubscriptionNode
 	NodeNames            map[int64]string

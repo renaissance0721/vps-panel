@@ -180,7 +180,7 @@ func snapshotUserMigrationTable(t *testing.T, db *sql.DB, table string) [][]any 
 				}
 				continue
 			}
-			if column == "shadowrocket_template_id" || column == "bandwidth_mbps" || column == "network_stack" || column == "country_override_code" {
+			if column == "shadowrocket_template_id" || column == "bandwidth_mbps" || column == "network_stack" || column == "country_override_code" || column == "airport_dns_source_id" {
 				if values[i] != nil {
 					t.Fatalf("new %s must default to NULL", column)
 				}

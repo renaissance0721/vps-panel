@@ -98,9 +98,11 @@ type remoteParsedNode struct {
 }
 
 type remoteParseResult struct {
-	nodes    []remoteParsedNode
-	warnings []string
-	invalid  bool
+	nodes       []remoteParsedNode
+	warnings    []string
+	invalid     bool
+	hostsYAML   string
+	hostsStatus string
 }
 
 func remoteProtocol(value string) string {
@@ -153,7 +155,7 @@ func parseRemoteSubscription(body []byte) (remoteParseResult, error) {
 			return parseRemoteYAML([]byte(text))
 		}
 	}
-	result := remoteParseResult{}
+	result := remoteParseResult{hostsStatus: "unsupported"}
 	for index, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -274,7 +276,18 @@ func parseRemoteYAML(body []byte) (remoteParseResult, error) {
 	if proxies == nil || proxies.Kind != yaml.SequenceNode || len(proxies.Content) > remoteMaxNodes {
 		return remoteParseResult{}, errRemoteContent
 	}
-	result := remoteParseResult{}
+	result := remoteParseResult{hostsStatus: "absent"}
+	if hosts := mappingValue(document.Content[0], "hosts"); hosts != nil {
+		if hosts.Kind != yaml.MappingNode {
+			result.hostsStatus = "unsupported"
+		} else if len(hosts.Content) > 0 {
+			encoded, err := yaml.Marshal(hosts)
+			if err != nil {
+				return remoteParseResult{}, errRemoteContent
+			}
+			result.hostsYAML, result.hostsStatus = string(encoded), "available"
+		}
+	}
 	for index, node := range proxies.Content {
 		if node.Kind != yaml.MappingNode {
 			result.invalid = true

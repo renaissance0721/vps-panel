@@ -9,12 +9,13 @@ import (
 
 type personalRemoteNode struct {
 	id                              int64
+	sourceID                        int64
 	name, protocol, format, payload string
 }
 
 // Read only cached data and always check the owning user at the query boundary.
 func (s *Service) personalRemoteNodes(ctx context.Context, ownerID, sourceID, nodeID int64, payload bool) ([]personalRemoteNode, error) {
-	query := `SELECT n.id,n.display_name,n.protocol,n.format,n.payload_ciphertext FROM remote_subscription_nodes n
+	query := `SELECT n.id,n.source_id,n.display_name,n.protocol,n.format,n.payload_ciphertext FROM remote_subscription_nodes n
 		JOIN remote_subscription_sources s ON s.id=n.source_id WHERE s.owner_user_id=? AND s.enabled=1`
 	args := []any{ownerID}
 	if sourceID > 0 {
@@ -33,7 +34,7 @@ func (s *Service) personalRemoteNodes(ctx context.Context, ownerID, sourceID, no
 	var values []personalRemoteNode
 	for rows.Next() {
 		var n personalRemoteNode
-		if err := rows.Scan(&n.id, &n.name, &n.protocol, &n.format, &n.payload); err != nil {
+		if err := rows.Scan(&n.id, &n.sourceID, &n.name, &n.protocol, &n.format, &n.payload); err != nil {
 			rows.Close()
 			return nil, err
 		}

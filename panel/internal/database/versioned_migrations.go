@@ -13,7 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const LatestSchemaVersion = 55
+const LatestSchemaVersion = 56
 
 const serverCategoriesStatement = `CREATE TABLE IF NOT EXISTS server_categories (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`
 const serverCategoryAssignmentsStatement = `CREATE TABLE IF NOT EXISTS server_category_assignments (server_id INTEGER NOT NULL REFERENCES servers(id) ON DELETE CASCADE, category_id INTEGER NOT NULL REFERENCES server_categories(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, PRIMARY KEY (server_id, category_id))`
@@ -108,6 +108,27 @@ var migrations = []migration{
 	{version: 53, name: "hysteria2_kernel_migrations", up: createHysteria2KernelMigrations},
 	{version: 54, name: "server_vendor", up: addServerVendor},
 	{version: 55, name: "server_categories", up: createServerCategories},
+	{version: 56, name: "personal_airport_dns", up: addPersonalAirportDNS},
+}
+
+func addPersonalAirportDNS(ctx context.Context, tx *sql.Tx) error {
+	for _, column := range []struct{ table, name, definition string }{
+		{"remote_subscription_sources", "hosts_ciphertext", `TEXT`},
+		{"remote_subscription_sources", "hosts_status", `TEXT NOT NULL DEFAULT 'unknown' CHECK(hosts_status IN ('unknown','available','absent','unsupported'))`},
+		{"personal_subscription_groups", "airport_dns_source_id", `INTEGER REFERENCES remote_subscription_sources(id) ON DELETE SET NULL`},
+	} {
+		exists, err := migrationColumnExists(ctx, tx, column.table, column.name)
+		if err != nil {
+			return err
+		}
+		if exists {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE `+column.table+` ADD COLUMN `+column.name+` `+column.definition); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func addServerVendor(ctx context.Context, tx *sql.Tx) error {

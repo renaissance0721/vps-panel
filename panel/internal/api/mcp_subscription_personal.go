@@ -8,6 +8,7 @@ import (
 )
 
 type mcpPersonalCreate struct {
+	AirportDNSSourceID     *int64 `json:"airport_dns_source_id,omitempty"`
 	Name                   string `json:"name"`
 	SubscriptionTitle      string `json:"subscription_title,omitempty"`
 	Enabled                *bool  `json:"enabled,omitempty"`
@@ -77,7 +78,7 @@ func (s *server) registerMCPPersonalSubscriptions(ms *mcp.Server, identity mcpId
 		out, err := s.mcpPersonalWrite(ctx, identity, "POST", 0, in, s.createPersonalSubscription)
 		return nil, out, err
 	})
-	mcp.AddTool(ms, mcpWriteDef("update_personal_subscription", "Update personal subscription fields; changes may contain name, subscription_title, enabled, client_name, routing_preset_id, mihomo_template_id, shadowrocket_template_id. Omit unchanged fields; null clears template IDs.", true), func(ctx context.Context, _ *mcp.CallToolRequest, in mcpSubscriptionPatch) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(ms, mcpWriteDef("update_personal_subscription", "Update personal subscription fields; changes may contain name, subscription_title, enabled, client_name, routing_preset_id, mihomo_template_id, shadowrocket_template_id, airport_dns_source_id. Omit unchanged fields; null clears optional IDs.", true), func(ctx context.Context, _ *mcp.CallToolRequest, in mcpSubscriptionPatch) (*mcp.CallToolResult, any, error) {
 		out, err := s.mcpPersonalWrite(ctx, identity, "PATCH", in.ID, in.Changes, s.updatePersonalSubscription)
 		return nil, out, err
 	})

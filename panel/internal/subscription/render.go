@@ -111,7 +111,7 @@ func RenderMihomoSubscription(data SubscriptionData) ([]byte, error) {
 
 func RenderPersonalMihomoSubscription(data PersonalSubscriptionData) ([]byte, error) {
 	names, bindings := expandedPersonalBindings(data)
-	return renderMihomoResolvedSubscription(data.Nodes, names, bindings, data.RoutingPreset, data.MihomoTemplate, boundNodesFirst)
+	return renderMihomoResolvedSubscription(data.Nodes, names, bindings, data.RoutingPreset, data.MihomoTemplate, boundNodesFirst, &data)
 }
 
 // Provider output intentionally contains only selected local nodes; airport
@@ -166,7 +166,7 @@ func renderMihomoNodes(nodes []ResolvedSubscriptionNode) (*yaml.Node, []string, 
 }
 
 func renderMihomoResolvedSubscription(nodes []ResolvedSubscriptionNode, nodeNames map[int64]string,
-	routingBindings RoutingBindings, routingPreset *RoutingPreset, template *SubscriptionTemplate, bindingOrder routingBindingOrder,
+	routingBindings RoutingBindings, routingPreset *RoutingPreset, template *SubscriptionTemplate, bindingOrder routingBindingOrder, airportData ...*PersonalSubscriptionData,
 ) ([]byte, error) {
 	proxies, proxyNames, err := renderMihomoNodes(nodes)
 	if err != nil {
@@ -177,6 +177,11 @@ func renderMihomoResolvedSubscription(nodes []ResolvedSubscriptionNode, nodeName
 		return nil, err
 	}
 	setMappingValue(root, "proxies", proxies)
+	if len(airportData) > 0 && airportData[0] != nil {
+		if err := applyAirportDNS(root, proxies, *airportData[0]); err != nil {
+			return nil, err
+		}
+	}
 
 	if routingPreset == nil {
 		return nil, ErrInvalidRoutingPreset

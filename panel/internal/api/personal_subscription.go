@@ -15,6 +15,7 @@ import (
 )
 
 type createPersonalSubscriptionRequest struct {
+	AirportDNSSourceID     *int64 `json:"airport_dns_source_id"`
 	Name                   string `json:"name"`
 	SubscriptionTitle      string `json:"subscription_title"`
 	Enabled                *bool  `json:"enabled"`
@@ -25,6 +26,7 @@ type createPersonalSubscriptionRequest struct {
 }
 
 type updatePersonalSubscriptionRequest struct {
+	AirportDNSSourceID     json.RawMessage `json:"airport_dns_source_id"`
 	Name                   *string         `json:"name"`
 	SubscriptionTitle      *string         `json:"subscription_title"`
 	Enabled                *bool           `json:"enabled"`
@@ -84,6 +86,7 @@ type personalSubscriptionNodeResponse struct {
 }
 
 type personalSubscriptionResponse struct {
+	AirportDNSSourceID            *int64                                 `json:"airport_dns_source_id"`
 	ID                            int64                                  `json:"id"`
 	Name                          string                                 `json:"name"`
 	SubscriptionTitle             string                                 `json:"subscription_title"`
@@ -159,7 +162,8 @@ func (s *server) createPersonalSubscription(w http.ResponseWriter, r *http.Reque
 		subscriptionstore.CreatePersonalSubscriptionInput{
 			Name: request.Name, SubscriptionTitle: request.SubscriptionTitle, Enabled: enabled,
 			ClientName: request.ClientName, RoutingPresetID: request.RoutingPresetID,
-			MihomoTemplateID: request.MihomoTemplateID, ShadowrocketTemplateID: request.ShadowrocketTemplateID,
+			AirportDNSSourceID: request.AirportDNSSourceID,
+			MihomoTemplateID:   request.MihomoTemplateID, ShadowrocketTemplateID: request.ShadowrocketTemplateID,
 		})
 	if err != nil {
 		writePersonalSubscriptionError(w, err)
@@ -211,12 +215,18 @@ func (s *server) updatePersonalSubscription(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusBadRequest, "Shadowrocket 模板 ID 无效")
 		return
 	}
+	airportSourceID, airportSourceSet, err := decodeNullableInt64(request.AirportDNSSourceID)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "机场域名映射来源无效")
+		return
+	}
 	value, err := s.subscriptions.UpdatePersonalSubscription(r.Context(), personalActor(user), id,
 		subscriptionstore.UpdatePersonalSubscriptionInput{
 			Name: request.Name, SubscriptionTitle: request.SubscriptionTitle, Enabled: request.Enabled,
 			ClientName: request.ClientName, RoutingPresetID: request.RoutingPresetID,
 			MihomoTemplateIDSet: templateSet, MihomoTemplateID: templateID,
 			ShadowrocketTemplateIDSet: shadowrocketTemplateSet, ShadowrocketTemplateID: shadowrocketTemplateID,
+			AirportDNSSourceIDSet: airportSourceSet, AirportDNSSourceID: airportSourceID,
 		})
 	if err != nil {
 		writePersonalSubscriptionError(w, err)
@@ -434,7 +444,8 @@ func toPersonalSubscriptionResponse(value subscriptionstore.PersonalSubscription
 	}
 	urls := buildPersonalSubscriptionURLs(baseURL, value.Token)
 	return personalSubscriptionResponse{
-		ID: value.ID, Name: value.Name, SubscriptionTitle: value.SubscriptionTitle, Enabled: value.Enabled,
+		AirportDNSSourceID: value.AirportDNSSourceID,
+		ID:                 value.ID, Name: value.Name, SubscriptionTitle: value.SubscriptionTitle, Enabled: value.Enabled,
 		ClientName: value.ClientName, RoutingPresetID: value.RoutingPresetID,
 		RoutingPresetName: value.RoutingPresetName, RoutingBindings: value.RoutingBindings,
 		ShadowrocketDefaults: value.ShadowrocketDefaults,

@@ -99,6 +99,9 @@ func (s *Service) CreatePersonalSubscription(ctx context.Context, actor Personal
 	if err := validatePlanTemplateRef(ctx, s.db, input.ShadowrocketTemplateID, nil, TemplateTypeShadowrocket); err != nil {
 		return PersonalSubscription{}, err
 	}
+	if err := s.validateAirportDNSSource(ctx, actor, input.AirportDNSSourceID); err != nil {
+		return PersonalSubscription{}, err
+	}
 	tokenValue, _, err := token.New()
 	if err != nil {
 		return PersonalSubscription{}, err
@@ -106,9 +109,9 @@ func (s *Service) CreatePersonalSubscription(ctx context.Context, actor Personal
 	now := s.now().UTC().Truncate(time.Second)
 	result, err := s.db.ExecContext(ctx, `INSERT INTO personal_subscription_groups
 		(owner_user_id, name, subscription_title, token, enabled, client_name, routing_preset_id,
-		 mihomo_template_id, shadowrocket_template_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 mihomo_template_id, shadowrocket_template_id, airport_dns_source_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		actor.UserID, name, title, tokenValue, input.Enabled, clientName, *routingID,
-		nullableID(input.MihomoTemplateID), nullableID(input.ShadowrocketTemplateID), now.Unix(), now.Unix())
+		nullableID(input.MihomoTemplateID), nullableID(input.ShadowrocketTemplateID), nullableID(input.AirportDNSSourceID), now.Unix(), now.Unix())
 	if err != nil {
 		return PersonalSubscription{}, fmt.Errorf("create personal subscription: %w", err)
 	}
@@ -167,11 +170,21 @@ func (s *Service) UpdatePersonalSubscription(ctx context.Context, actor Personal
 		}
 		shadowrocketTemplateID = input.ShadowrocketTemplateID
 	}
+	airportDNSSourceID := current.AirportDNSSourceID
+	if input.AirportDNSSourceIDSet {
+		unchanged := input.AirportDNSSourceID != nil && current.AirportDNSSourceID != nil && *input.AirportDNSSourceID == *current.AirportDNSSourceID
+		if !unchanged {
+			if err := s.validateAirportDNSSource(ctx, actor, input.AirportDNSSourceID); err != nil {
+				return PersonalSubscription{}, err
+			}
+		}
+		airportDNSSourceID = input.AirportDNSSourceID
+	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE personal_subscription_groups
 		SET name = ?, subscription_title = ?, enabled = ?, client_name = ?, routing_preset_id = ?,
 		shadowrocket_defaults_json = CASE WHEN routing_preset_id = ? THEN shadowrocket_defaults_json ELSE '{}' END,
-		mihomo_template_id = ?, shadowrocket_template_id = ?, updated_at = ? WHERE id = ? AND owner_user_id = ?`,
-		name, title, enabled, clientName, routingID, routingID, nullableID(templateID), nullableID(shadowrocketTemplateID),
+		mihomo_template_id = ?, shadowrocket_template_id = ?, airport_dns_source_id = ?, updated_at = ? WHERE id = ? AND owner_user_id = ?`,
+		name, title, enabled, clientName, routingID, routingID, nullableID(templateID), nullableID(shadowrocketTemplateID), nullableID(airportDNSSourceID),
 		s.now().UTC().Truncate(time.Second).Unix(), id, actor.UserID); err != nil {
 		return PersonalSubscription{}, fmt.Errorf("update personal subscription: %w", err)
 	}
@@ -580,12 +593,27 @@ func (s *Service) generatePersonalSubscriptionDataForOwner(ctx context.Context, 
 	if err != nil {
 		return PersonalSubscriptionData{}, err
 	}
+	var airportHosts string
+	var airportGeneration int64
+	var airportErr error
+	if group.AirportDNSSourceID != nil && !localOnly {
+		airportHosts, airportGeneration, airportErr = s.loadAirportDNS(ctx, actor, *group.AirportDNSSourceID)
+	}
 	result, err := s.resolvePersonalSubscriptionNodes(ctx, actor, group, routing, localOnly)
 	if err != nil {
 		return PersonalSubscriptionData{}, err
 	}
 	if len(result.Nodes) == 0 {
 		return PersonalSubscriptionData{}, ErrPersonalSubscriptionEmpty
+	}
+	if group.AirportDNSSourceID != nil && !localOnly {
+		result.AirportDNSSourceID, result.AirportDNSHosts, result.AirportDNSError = group.AirportDNSSourceID, airportHosts, airportErr
+		if airportErr == nil {
+			var generation int64
+			if err := s.db.QueryRowContext(ctx, `SELECT cache_generation FROM remote_subscription_sources WHERE id=? AND owner_user_id=? AND enabled=1`, *group.AirportDNSSourceID, actor.UserID).Scan(&generation); err != nil || generation != airportGeneration {
+				result.AirportDNSError = ErrAirportDNSUnavailable
+			}
+		}
 	}
 	if group.MihomoTemplateID != nil {
 		template, err := s.GetTemplate(ctx, *group.MihomoTemplateID)
@@ -657,7 +685,7 @@ func (s *Service) resolvePersonalSubscriptionNodes(ctx context.Context, actor Pe
 					}
 					usedNames[name] = true
 				}
-				result.Nodes = append(result.Nodes, ResolvedSubscriptionNode{Name: name, Protocol: remote.protocol, RemoteFormat: remote.format, RemotePayload: remote.payload})
+				result.Nodes = append(result.Nodes, ResolvedSubscriptionNode{Name: name, Protocol: remote.protocol, RemoteFormat: remote.format, RemotePayload: remote.payload, RemoteSourceID: remote.sourceID})
 				if sourceID > 0 {
 					result.NodeGroupNames[node.ID] = append(result.NodeGroupNames[node.ID], name)
 				} else {
@@ -1168,7 +1196,7 @@ const personalSubscriptionSelect = `SELECT groups.id, groups.owner_user_id, grou
 	groups.routing_preset_id, routing.name, routing.groups_json, groups.routing_bindings_json, groups.shadowrocket_defaults_json,
 	groups.mihomo_template_id, COALESCE(templates.name, ''),
 	groups.shadowrocket_template_id, COALESCE(shadowrocket_templates.name, ''),
-	groups.created_at, groups.updated_at
+	groups.airport_dns_source_id, groups.created_at, groups.updated_at
 	FROM personal_subscription_groups AS groups
 	JOIN subscription_routing_presets AS routing ON routing.id = groups.routing_preset_id
 	LEFT JOIN subscription_templates AS templates ON templates.id = groups.mihomo_template_id
@@ -1177,12 +1205,12 @@ const personalSubscriptionSelect = `SELECT groups.id, groups.owner_user_id, grou
 func scanPersonalSubscription(row rowScanner) (PersonalSubscription, error) {
 	var value PersonalSubscription
 	var enabled int
-	var templateID, shadowrocketTemplateID sql.NullInt64
+	var templateID, shadowrocketTemplateID, airportDNSSourceID sql.NullInt64
 	var routingGroupsJSON, routingBindingsJSON, defaultsJSON string
 	var createdAt, updatedAt int64
 	if err := row.Scan(&value.ID, &value.OwnerUserID, &value.Name, &value.SubscriptionTitle, &value.Token,
 		&enabled, &value.ClientName, &value.RoutingPresetID, &value.RoutingPresetName,
-		&routingGroupsJSON, &routingBindingsJSON, &defaultsJSON, &templateID, &value.MihomoTemplateName, &shadowrocketTemplateID, &value.ShadowrocketTemplateName, &createdAt, &updatedAt); err != nil {
+		&routingGroupsJSON, &routingBindingsJSON, &defaultsJSON, &templateID, &value.MihomoTemplateName, &shadowrocketTemplateID, &value.ShadowrocketTemplateName, &airportDNSSourceID, &createdAt, &updatedAt); err != nil {
 		return PersonalSubscription{}, err
 	}
 	if err := json.Unmarshal([]byte(routingGroupsJSON), &value.routingGroups); err != nil {
@@ -1204,6 +1232,10 @@ func scanPersonalSubscription(row rowScanner) (PersonalSubscription, error) {
 	if shadowrocketTemplateID.Valid {
 		id := shadowrocketTemplateID.Int64
 		value.ShadowrocketTemplateID = &id
+	}
+	if airportDNSSourceID.Valid {
+		id := airportDNSSourceID.Int64
+		value.AirportDNSSourceID = &id
 	}
 	value.Enabled = enabled != 0
 	value.CreatedAt = time.Unix(createdAt, 0).UTC()

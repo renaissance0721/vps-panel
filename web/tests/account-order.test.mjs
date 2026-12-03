@@ -238,6 +238,7 @@ test('个人订阅来源可独立折叠，搜索清除后恢复展开状态并�
   }
   const subscription = {
     ...personalSubscriptions()[0], subscription_title: '手机', routing_preset_id: 1,
+    airport_dns_source_id: 7,
     nodes: [existing], routing_bindings: { grp_main: [11] },
   }
   const preset = { id: 1, name: '默认分流', enabled: true, groups: [{ key: 'grp_main', name: '默认组' }] }
@@ -245,6 +246,7 @@ test('个人订阅来源可独立折叠，搜索清除后恢复展开状态并�
     '/api/personal-subscriptions': { personal_subscriptions: [subscription] },
     '/api/admin/subscription/routing-presets': { routing_presets: [preset] },
     '/api/admin/subscription/templates': { templates: [] },
+    '/api/remote-subscriptions': { sources: [{ id: 7, name: '机场测试', enabled: true, hosts_status: 'available' }] },
   }
   let candidates = sources
   const writes = []
@@ -282,6 +284,8 @@ test('个人订阅来源可独立折叠，搜索清除后恢复展开状态并�
   }
 
   await state.openEditPersonal(subscription)
+  assert.equal(state.personalAirportDNSSourceID.value, 7)
+  assert.equal(state.personalAirportDNSSources.value[0].name, '机场测试')
   assert.equal(await pickerHTML(), '')
   await state.togglePersonalSourceAdder()
   const initial = [
@@ -323,6 +327,7 @@ test('个人订阅来源可独立折叠，搜索清除后恢复展开状态并�
   assert.equal(state.personalTitle.value, subscription.subscription_title)
 
   await state.savePersonal()
+  assert.equal(writes[0].body.airport_dns_source_id, 7)
   assert.deepEqual(writes.map(({ url, method }) => [url, method]), [
     ['/api/personal-subscriptions/1', 'PATCH'],
     ['/api/personal-subscriptions/1/nodes', 'PUT'],
@@ -338,6 +343,23 @@ test('个人订阅来源可独立折叠，搜索清除后恢复展开状态并�
   assert.equal(await pickerHTML(), '')
   await state.togglePersonalSourceAdder()
   assertGroups(await pickerHTML(), initial.map(([name]) => [name, 1, false]))
+})
+
+test('机场域名映射选择展示来源状态并允许关闭', async () => {
+  const { html } = await render(Subscriptions, state => {
+    state.loading.value = false
+    state.personalModalOpen.value = true
+    state.personalAirportDNSSourceID.value = 5
+    state.personalAirportDNSSources.value = [
+      { id: 5, name: '机场 A', enabled: true, hosts_status: 'unknown' },
+      { id: 6, name: '机场 B', enabled: false, hosts_status: 'available' },
+    ]
+  }, { role: 'vip' })
+  assert.match(html, /机场节点域名映射（Mihomo）/)
+  assert.match(html, /不使用/)
+  assert.match(html, /机场 A（需刷新完整 Mihomo 来源）/)
+  assert.match(html, /手动来源需要重新导入完整 YAML/)
+  assert.match(html, /disabled[^>]*>机场 B/)
 })
 
 test('批量添加留空覆盖名，编辑和重开分别显示有效名称与覆盖值', async t => {

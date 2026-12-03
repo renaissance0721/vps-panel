@@ -113,12 +113,12 @@ onUnmounted(() => {
               <table class="server-table server-list-table fixed-list-table">
                 <colgroup>
                   <col style="width: 36px" />
-                  <col style="width: 21%" />
-                  <col style="width: 25%" />
-                  <col style="width: 18%" />
-                  <col style="width: 14%" />
-                  <col style="width: 14%" />
-                  <col style="width: 124px" />
+                  <col />
+                  <col style="width: 24%" />
+                  <col style="width: 16%" />
+                  <col style="width: 13%" />
+                  <col style="width: 13%" />
+                  <col style="width: 136px" />
                 </colgroup>
                 <thead>
                   <tr>
@@ -228,10 +228,10 @@ onUnmounted(() => {
               <table class="server-table server-list-table fixed-list-table">
                 <colgroup>
                   <col style="width: 36px" />
-                  <col style="width: 36%" />
-                  <col style="width: 28%" />
-                  <col style="width: 28%" />
-                  <col style="width: 92px" />
+                  <col />
+                  <col style="width: 26%" />
+                  <col style="width: 26%" />
+                  <col style="width: 96px" />
                 </colgroup>
                 <thead>
                   <tr>

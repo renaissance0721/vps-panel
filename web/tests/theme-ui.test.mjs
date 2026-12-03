@@ -4,20 +4,21 @@ import test from 'node:test'
 
 const source = async (path) => readFile(new URL(`../src/${path}`, import.meta.url), 'utf8')
 
-test('全局主题使用白色与淡蓝色 token 并统一柔和圆角', async () => {
+test('全局主题使用 FLVX 风格冷灰白与科技蓝 token，支持亮/暗双模式', async () => {
   const [app, style] = await Promise.all([source('App.vue'), source('style.css')])
-  assert.match(app, /primaryColor: '#4f9fe8'/)
-  assert.match(app, /<n-config-provider :theme-overrides="themeOverrides">/)
-  for (const token of ['--color-primary', '--color-primary-soft', '--color-surface', '--radius-control', '--radius-card']) {
+  assert.match(app, /primaryColor: '#2563eb'/)
+  assert.match(app, /<n-config-provider :theme="naiveTheme" :theme-overrides="themeOverrides">/)
+  assert.match(app, /toggleThemeMode/)
+  for (const token of ['--color-primary', '--color-primary-soft', '--color-surface', '--color-border', '--radius-control', '--radius-card']) {
     assert.match(style, new RegExp(token))
   }
-  assert.match(style, /\.sidebar\s*\{[\s\S]*?background: transparent;[\s\S]*?\}/)
-  assert.match(style, /\.sidebar-nav\s*\{[\s\S]*linear-gradient[\s\S]*backdrop-filter: blur\(14px\)/)
+  assert.match(style, /:root\[data-theme="dark"\]/)
+  assert.match(style, /\.sidebar\s*\{[\s\S]*?border-right: 1px solid var\(--color-border\);[\s\S]*?background: var\(--color-surface\);[\s\S]*?\}/)
   assert.match(style, /\.settings-input[\s\S]*border-radius: var\(--radius-control\)/)
   assert.doesNotMatch(style, /#168a55|#18a058|#237b4b|#eef8f2|#f2faf5|#c9e7d5/)
 })
 
-test('Sidebar 和 Portal 共用液态玻璃品牌语言', async () => {
+test('Sidebar 和 Portal 共用扁平细边框品牌语言', async () => {
   const [app, userPortal, subscriberPortal, style] = await Promise.all([
     source('App.vue'),
     source('views/CarpoolPortalView.vue'),
@@ -27,28 +28,21 @@ test('Sidebar 和 Portal 共用液态玻璃品牌语言', async () => {
   assert.match(app, /class="app-brand app-brand--sidebar">夕凪云/)
   assert.match(userPortal, /class="app-brand app-brand--portal">夕凪云/)
   assert.match(subscriberPortal, /class="app-brand app-brand--portal">夕凪云/)
-  assert.match(style, /\.app-brand\s*\{[\s\S]*?border: 1px solid[\s\S]*?\}/)
-  assert.match(style, /\.app-brand\s*\{[\s\S]*?background: linear-gradient[\s\S]*?\}/)
-  assert.match(style, /\.app-brand\s*\{[\s\S]*?box-shadow:[\s\S]*?\}/)
-  assert.match(style, /\.app-brand\s*\{[\s\S]*?backdrop-filter: blur\(10px\)[\s\S]*?\}/)
+  assert.match(style, /\.app-brand\s*\{[\s\S]*?border: 1px solid var\(--color-border\);[\s\S]*?\}/)
   assert.match(style, /\.app-brand--portal\s*\{[\s\S]*font-size: 22px/)
   assert.match(style, /\.app-brand--sidebar\s*\{[\s\S]*font-size: 18px/)
   assert.doesNotMatch(style, /\.portal-brand|\.sidebar-brand/)
 })
 
-test('Sidebar hover 与 active 使用不同层级的玻璃背景', async () => {
-  const style = await source('style.css')
-  assert.match(style, /\.sidebar-nav button::before\s*\{[\s\S]*linear-gradient[\s\S]*opacity: 0;[\s\S]*transition: opacity/)
-  assert.match(style, /\.sidebar-nav button:hover\s*\{[\s\S]*border-color:[\s\S]*box-shadow:[\s\S]*translateX\(1px\)/)
-  assert.match(style, /\.sidebar-nav button\.active::before,[\s\S]*\.sidebar-nav button\.active:hover::before\s*\{[\s\S]*opacity: 1/)
-})
-
-test('Sidebar 品牌与居中菜单使用相互独立的玻璃容器', async () => {
+test('Sidebar 导航支持线性图标、扁平 hover/active 与底部主题切换', async () => {
   const [app, style] = await Promise.all([source('App.vue'), source('style.css')])
   const sidebar = app.slice(app.indexOf('<aside class="sidebar"'), app.indexOf('</aside>'))
   assert.ok(sidebar.indexOf('app-brand--sidebar') < sidebar.indexOf('<nav class="sidebar-nav"'))
-  assert.match(style, /\.sidebar-nav\s*\{[\s\S]*?margin: auto 0;[\s\S]*?padding: 10px;[\s\S]*?border: 1px solid/)
-  assert.match(style, /\.app-brand--sidebar\s*\{[\s\S]*?margin: 0 8px;/)
+  assert.ok(sidebar.indexOf('<nav class="sidebar-nav"') < sidebar.indexOf('class="sidebar-footer"'))
+  assert.match(sidebar, /class="sidebar-icon"/)
+  assert.match(sidebar, /class="theme-toggle-btn"/)
+  assert.match(style, /\.sidebar-nav button:hover\s*\{[\s\S]*background-color: var\(--color-hover\)/)
+  assert.match(style, /\.sidebar-nav button\.active,[\s\S]*background-color: var\(--color-primary-soft\)/)
 })
 
 test('主要交互使用统一克制动效并尊重减少动画设置', async () => {

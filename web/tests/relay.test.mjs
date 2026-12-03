@@ -55,7 +55,7 @@ test('中转导航和 CRUD 页面保持 Modal 交互', async () => {
   const app = await readFile(new URL('../src/App.vue', import.meta.url), 'utf8')
   const view = await readFile(new URL('../src/views/RelaysView.vue', import.meta.url), 'utf8')
   assert.match(app, /selectPage\('relays'\)/)
-  assert.match(app, />\s*中转\s*<\/button>/)
+  assert.match(app, />\s*中转\s*<\/(?:span|button)>/)
   assert.match(app, /<RelaysView v-if="currentPage === 'relays'"/)
   assert.match(view, /<th[^>]*>[\s\S]*?名称[\s\S]*?<\/th>[\s\S]*?<th[^>]*>[\s\S]*?服务器[\s\S]*?<\/th>[\s\S]*?<th[^>]*>[\s\S]*?入口[\s\S]*?<\/th>[\s\S]*?<th[^>]*>[\s\S]*?目标[\s\S]*?<\/th>[\s\S]*?<th[^>]*>[\s\S]*?状态[\s\S]*?<\/th>[\s\S]*?<th[^>]*>[\s\S]*?操作[\s\S]*?<\/th>/)
   const list = view.slice(view.indexOf('<table class="server-table relay-table'), view.indexOf('</table>'))

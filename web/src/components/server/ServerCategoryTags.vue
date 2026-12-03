@@ -96,24 +96,24 @@ const titleText = computed(() => matched.value.map(item => item.name).join('、'
 }
 
 .category-tags--grid {
-  display: flex;
+  display: inline-flex;
   flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  width: 100%;
-  height: 20px;
+  max-width: 100%;
+  height: 22px;
 }
 
 .category-tags--grid :deep(.n-tag) {
-  flex: 0 0 calc((100% - (var(--category-tag-columns, 4) - 1) * 4px) / var(--category-tag-columns, 4));
-  width: calc((100% - (var(--category-tag-columns, 4) - 1) * 4px) / var(--category-tag-columns, 4));
-  max-width: calc((100% - (var(--category-tag-columns, 4) - 1) * 4px) / var(--category-tag-columns, 4));
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 68px;
   min-width: 0;
-  height: 20px;
-  padding: 0 4px;
-  font-size: 11px;
-  line-height: 18px;
+  height: 22px;
+  padding: 0 6px;
+  font-size: 12px;
+  line-height: 20px;
   justify-content: center;
   box-sizing: border-box;
 }
@@ -132,13 +132,13 @@ const titleText = computed(() => matched.value.map(item => item.name).join('、'
   align-items: center;
   justify-content: center;
   gap: 1px;
-  height: 20px;
-  padding: 0 4px;
+  height: 22px;
+  padding: 0 6px;
   border: 1px solid rgba(15, 23, 42, 0.12);
   border-radius: var(--n-border-radius, 3px);
   background: rgba(15, 23, 42, 0.04);
   color: #475569;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1;
   cursor: pointer;
   white-space: nowrap;
@@ -146,10 +146,8 @@ const titleText = computed(() => matched.value.map(item => item.name).join('、'
 }
 
 .category-tags--grid .category-tags-more {
-  flex: 0 0 calc((100% - (var(--category-tag-columns, 4) - 1) * 4px) / var(--category-tag-columns, 4));
-  width: calc((100% - (var(--category-tag-columns, 4) - 1) * 4px) / var(--category-tag-columns, 4));
-  max-width: calc((100% - (var(--category-tag-columns, 4) - 1) * 4px) / var(--category-tag-columns, 4));
-  min-width: 0;
+  flex: 0 0 auto;
+  width: auto;
   box-sizing: border-box;
 }
 

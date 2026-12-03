@@ -169,7 +169,7 @@ test('受管节点合并入口与端口，保留辅助地址，列表仅显示 V
   model.loading.value = false
   const html = await renderToString(createSSRApp(ProxyList, { model: reactive(model) }))
   const table = html.match(/<table\b[\s\S]*?<\/table>/)?.[0] ?? ''
-  const headers = [...table.matchAll(/<th(?:\s[^>]*)?>(.*?)<\/th>/g)].map(match => match[1])
+  const headers = [...table.matchAll(/<th(?:\s[^>]*)?>([\s\S]*?)<\/th>/g)].map(match => match[1].replace(/<[^>]+>/g, '').trim())
   assert.deepEqual(headers, ['', '名称', '服务器', '入口', '协议', '状态', '操作'])
   assert.match(table, /43\.165\.180\.105:35152/)
   assert.match(table, /azjp\.lvrin\.com/)
@@ -191,7 +191,7 @@ test('中转合并入口复用 IPv6 格式化且不保留监听端口列', async
     ]
   }, { servers: [] })
   const table = html.match(/<table\b[\s\S]*?<\/table>/)?.[0] ?? ''
-  const headers = [...table.matchAll(/<th(?:\s[^>]*)?>(.*?)<\/th>/g)].map(match => match[1])
+  const headers = [...table.matchAll(/<th(?:\s[^>]*)?>([\s\S]*?)<\/th>/g)].map(match => match[1].replace(/<[^>]+>/g, '').trim())
   assert.deepEqual(headers, ['', '名称', '服务器', '入口', '目标', '状态', '操作'])
   for (const endpoint of ['azjp.lvrin.com:35152', '43.165.180.105:35152', '[2001:db8::1]:35152']) assert.ok(table.includes(endpoint))
   assert.match(table, /自动检测/)

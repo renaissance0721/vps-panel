@@ -57,8 +57,8 @@ test('中转导航和 CRUD 页面保持 Modal 交互', async () => {
   assert.match(app, /selectPage\('relays'\)/)
   assert.match(app, />\s*中转\s*<\/button>/)
   assert.match(app, /<RelaysView v-if="currentPage === 'relays'"/)
-  assert.match(view, /<th>名称<\/th><th>服务器<\/th><th>入口<\/th><th>目标<\/th><th>状态<\/th><th>操作<\/th>/)
-  const list = view.slice(view.indexOf('<table class="server-table relay-table">'), view.indexOf('</table>'))
+  assert.match(view, /<th[^>]*>[\s\S]*?名称[\s\S]*?<\/th>[\s\S]*?<th[^>]*>[\s\S]*?服务器[\s\S]*?<\/th>[\s\S]*?<th[^>]*>[\s\S]*?入口[\s\S]*?<\/th>[\s\S]*?<th[^>]*>[\s\S]*?目标[\s\S]*?<\/th>[\s\S]*?<th[^>]*>[\s\S]*?状态[\s\S]*?<\/th>[\s\S]*?<th[^>]*>[\s\S]*?操作[\s\S]*?<\/th>/)
+  const list = view.slice(view.indexOf('<table class="server-table relay-table'), view.indexOf('</table>'))
   assert.doesNotMatch(list, /<th>客户端<\/th>|target_client_name/)
   assert.match(view, /target_client_name: string/)
   assert.match(view, /target_client_id: targetClientID\.value/)
@@ -133,7 +133,7 @@ test('订阅发布标签紧跟列表名称且不再单独占行', async () => {
     readFile(new URL('../src/views/RelaysView.vue', import.meta.url), 'utf8'),
     readFile(new URL('../src/style.css', import.meta.url), 'utf8'),
   ])
-  assert.match(view, /<div class="relay-name-cell">\s*<span class="relay-name-text">\{\{ value\.name \}\}<\/span>\s*<n-tag v-if="value\.subscription_published" class="relay-subscription-tag" type="warning" size="small" :bordered="false">订阅发布<\/n-tag>\s*<\/div>/)
+  assert.match(view, /<div class="relay-name-cell">\s*<span class="relay-name-text"[^>]*>\{\{ value\.name \}\}<\/span>\s*<n-tag v-if="value\.subscription_published" class="relay-subscription-tag" type="warning" size="small" :bordered="false">订阅发布<\/n-tag>\s*<\/div>/)
   assert.doesNotMatch(view, /<div v-if="value\.subscription_published"><n-tag[^>]*>订阅发布<\/n-tag><\/div>/)
   assert.match(style, /\.relay-name-cell\s*{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*gap:\s*7px;[^}]*flex-wrap:\s*nowrap;/s)
   assert.match(style, /\.relay-name-text\s*{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/s)

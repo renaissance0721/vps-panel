@@ -6,6 +6,23 @@ import { NAlert, NButton, NCard, NEmpty, NInput, NModal, NSpin, NTag } from 'nai
 import { api } from '../../api/client'
 import { nodeRoleLabel, type NodeRole } from '../../node'
 import { beginDragPreview, endDragPreview } from '../../drag'
+import { useResizableColumns, type ColumnSpec } from '../../composables/useResizableColumns'
+
+type ExternalColumnKey = 'name' | 'protocol' | 'host' | 'port' | 'visibility' | 'ownerStatus'
+const EXTERNAL_COLUMN_SPECS: Record<ExternalColumnKey, ColumnSpec> = {
+  name: { defaultWidth: 196, minWidth: 130, maxWidth: 420 },
+  protocol: { defaultWidth: 112, minWidth: 84, maxWidth: 220 },
+  host: { defaultWidth: 230, minWidth: 140, maxWidth: 420 },
+  port: { defaultWidth: 92, minWidth: 72, maxWidth: 160 },
+  visibility: { defaultWidth: 92, minWidth: 76, maxWidth: 160 },
+  ownerStatus: { defaultWidth: 180, minWidth: 120, maxWidth: 320 },
+}
+const {
+  widths: columnWidths,
+  resizingKey,
+  startResize,
+  resetWidth,
+} = useResizableColumns('vps-panel:external-node-table-widths:v1', EXTERNAL_COLUMN_SPECS)
 import { moveRow, persistMove } from '../../reorder'
 import { relayEndpointLabel } from '../../relay'
 import {
@@ -298,29 +315,58 @@ onUnmounted(() => {
     <div v-if="loading" class="loading-row"><n-spin size="small" /><span>正在加载外部节点…</span></div>
     <n-empty v-else-if="filteredLandings.length === 0" description="当前没有外部节点" />
     <div v-else class="server-table-wrap">
-      <table class="server-table external-node-table">
+      <table class="server-table external-node-table resizable-table">
         <colgroup>
           <col style="width: 42px" />
-          <col style="width: 18%" />
-          <col style="width: 11%" />
-          <col style="width: 24%" />
-          <col style="width: 9%" />
-          <col style="width: 9%" />
-          <col style="width: 16%" />
+          <col :style="{ width: `${columnWidths.name}px` }" />
+          <col :style="{ width: `${columnWidths.protocol}px` }" />
+          <col :style="{ width: `${columnWidths.host}px` }" />
+          <col :style="{ width: `${columnWidths.port}px` }" />
+          <col :style="{ width: `${columnWidths.visibility}px` }" />
+          <col :style="{ width: `${columnWidths.ownerStatus}px` }" />
           <col style="width: 136px" />
         </colgroup>
-        <thead><tr><th class="reorder-cell" aria-label="排序"></th><th>名称</th><th>协议</th><th>地址</th><th>端口</th><th>可见性</th><th>所有者状态</th><th>操作</th></tr></thead>
+        <thead>
+          <tr>
+            <th class="reorder-cell" aria-label="排序"></th>
+            <th class="resizable-th col-name">
+              <span>名称</span>
+              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'name' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'name')" @dblclick="resetWidth('name')"></span>
+            </th>
+            <th class="resizable-th">
+              <span>协议</span>
+              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'protocol' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'protocol')" @dblclick="resetWidth('protocol')"></span>
+            </th>
+            <th class="resizable-th">
+              <span>地址</span>
+              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'host' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'host')" @dblclick="resetWidth('host')"></span>
+            </th>
+            <th class="resizable-th">
+              <span>端口</span>
+              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'port' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'port')" @dblclick="resetWidth('port')"></span>
+            </th>
+            <th class="resizable-th">
+              <span>可见性</span>
+              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'visibility' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'visibility')" @dblclick="resetWidth('visibility')"></span>
+            </th>
+            <th class="resizable-th">
+              <span>所有者状态</span>
+              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'ownerStatus' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'ownerStatus')" @dblclick="resetWidth('ownerStatus')"></span>
+            </th>
+            <th>操作</th>
+          </tr>
+        </thead>
         <TransitionGroup :key="category" tag="tbody" name="table-row-order">
           <tr v-for="value in filteredLandings" :key="value.id" :class="{ 'row-dragging': draggedID === value.id, 'row-drop-target': dropTargetID === value.id }" @dragover="dragOver($event, value.id)" @dragleave="dropTargetID === value.id && (dropTargetID = null)" @drop.prevent="dropExternalNode(value.id)">
             <td class="reorder-cell">
               <span class="drag-handle" :class="{ 'drag-handle--disabled': reorderingID !== null }" :draggable="reorderingID === null" title="拖动排序" aria-label="拖动外部节点排序" @dragstart="startDrag($event, value.id)" @dragend="endDrag"><span></span><span></span><span></span></span>
             </td>
-            <td>{{ value.name }}</td>
-            <td>{{ landingProtocolLabel(value.protocol) }}</td>
-            <td>{{ value.host }}</td>
-            <td>{{ value.port }}</td>
-            <td><n-tag :type="value.visibility === 'public' ? 'success' : 'default'" size="small">{{ landingVisibilityLabel(value.visibility) }}</n-tag></td>
-            <td>{{ value.owned_by_me ? '我的节点' : '公开节点 · 仅所有者可编辑' }}</td>
+            <td class="resizable-cell col-name" :title="value.name">{{ value.name }}</td>
+            <td class="resizable-cell">{{ landingProtocolLabel(value.protocol) }}</td>
+            <td class="resizable-cell" :title="value.host">{{ value.host }}</td>
+            <td class="resizable-cell">{{ value.port }}</td>
+            <td class="resizable-cell"><n-tag :type="value.visibility === 'public' ? 'success' : 'default'" size="small">{{ landingVisibilityLabel(value.visibility) }}</n-tag></td>
+            <td class="resizable-cell">{{ value.owned_by_me ? '我的节点' : '公开节点 · 仅所有者可编辑' }}</td>
             <td class="server-actions">
               <div class="server-action-buttons">
               <n-button size="small" secondary @click="showExternalNode(value)">查看</n-button>

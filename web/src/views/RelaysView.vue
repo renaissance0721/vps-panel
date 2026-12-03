@@ -27,6 +27,22 @@ import {
   type RelayNetwork,
   type RelayTargetType,
 } from '../relay'
+import { useResizableColumns, type ColumnSpec } from '../composables/useResizableColumns'
+
+type RelayColumnKey = 'name' | 'server' | 'entry' | 'target' | 'status'
+const RELAY_COLUMN_SPECS: Record<RelayColumnKey, ColumnSpec> = {
+  name: { defaultWidth: 204, minWidth: 130, maxWidth: 420 },
+  server: { defaultWidth: 144, minWidth: 100, maxWidth: 300 },
+  entry: { defaultWidth: 210, minWidth: 140, maxWidth: 400 },
+  target: { defaultWidth: 236, minWidth: 150, maxWidth: 440 },
+  status: { defaultWidth: 164, minWidth: 110, maxWidth: 300 },
+}
+const {
+  widths: columnWidths,
+  resizingKey,
+  startResize,
+  resetWidth,
+} = useResizableColumns('vps-panel:relay-table-widths:v1', RELAY_COLUMN_SPECS)
 
 import {
   clientStatusLabel,
@@ -724,36 +740,61 @@ onUnmounted(() => { if (draggedID.value !== null) endDrag() })
     <div v-if="loading" class="loading-row"><n-spin size="small" /><span>正在加载中转规则…</span></div>
     <n-empty v-else-if="filteredRelays.length === 0" description="当前没有中转规则" />
     <div v-else class="server-table-wrap">
-      <table class="server-table relay-table">
+      <table class="server-table relay-table resizable-table">
         <colgroup>
           <col v-if="category === 'local'" style="width: 42px" />
-          <col style="width: 19%" />
-          <col style="width: 13%" />
-          <col style="width: 19%" />
-          <col style="width: 22%" />
-          <col style="width: 15%" />
+          <col :style="{ width: `${columnWidths.name}px` }" />
+          <col :style="{ width: `${columnWidths.server}px` }" />
+          <col :style="{ width: `${columnWidths.entry}px` }" />
+          <col :style="{ width: `${columnWidths.target}px` }" />
+          <col :style="{ width: `${columnWidths.status}px` }" />
           <col :style="{ width: category === 'local' ? '184px' : '88px' }" />
         </colgroup>
-        <thead><tr><th v-if="category === 'local'" class="reorder-cell" aria-label="排序"></th><th>名称</th><th>服务器</th><th>入口</th><th>目标</th><th>状态</th><th>操作</th></tr></thead>
+        <thead>
+          <tr>
+            <th v-if="category === 'local'" class="reorder-cell" aria-label="排序"></th>
+            <th class="resizable-th col-name">
+              <span>名称</span>
+              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'name' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'name')" @dblclick="resetWidth('name')"></span>
+            </th>
+            <th class="resizable-th">
+              <span>服务器</span>
+              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'server' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'server')" @dblclick="resetWidth('server')"></span>
+            </th>
+            <th class="resizable-th">
+              <span>入口</span>
+              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'entry' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'entry')" @dblclick="resetWidth('entry')"></span>
+            </th>
+            <th class="resizable-th">
+              <span>目标</span>
+              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'target' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'target')" @dblclick="resetWidth('target')"></span>
+            </th>
+            <th class="resizable-th">
+              <span>状态</span>
+              <span class="col-resizer" :class="{ 'col-resizer--active': resizingKey === 'status' }" title="拖动调整列宽，双击恢复默认" @pointerdown="startResize($event, 'status')" @dblclick="resetWidth('status')"></span>
+            </th>
+            <th>操作</th>
+          </tr>
+        </thead>
         <TransitionGroup :key="category" tag="tbody" name="table-row-order">
           <tr v-for="value in filteredRelays" :key="value.id" :class="{ 'row-dragging': draggedID === value.id, 'row-drop-target': dropTargetID === value.id }" @dragover="dragOver($event, value.id)" @dragleave="dropTargetID === value.id && (dropTargetID = null)" @drop.prevent="dropRelay(value.id)">
             <td v-if="category === 'local'" class="reorder-cell">
               <span class="drag-handle" :class="{ 'drag-handle--disabled': reorderingID !== null || !!search.trim() }" :title="search.trim() ? '清除搜索后可调整顺序' : '拖动排序'" :draggable="reorderingID === null && !search.trim()" aria-label="拖动中转排序" @dragstart="startDrag($event, value.id)" @dragend="endDrag"><span></span><span></span><span></span></span>
             </td>
-            <td>
+            <td class="resizable-cell col-name">
               <div class="relay-name-cell">
-                <span class="relay-name-text">{{ value.name }}</span>
+                <span class="relay-name-text" :title="value.name">{{ value.name }}</span>
                 <n-tag v-if="value.subscription_published" class="relay-subscription-tag" type="warning" size="small" :bordered="false">订阅发布</n-tag>
               </div>
               <div v-if="!value.subscription_published && value.owner_username"><n-tag type="info" size="small">用户中转</n-tag> <small class="secondary-text">{{ value.owner_username }}</small></div>
             </td>
-            <td>{{ value.server_name }}</td>
-            <td>
+            <td class="resizable-cell" :title="value.server_name">{{ value.server_name }}</td>
+            <td class="resizable-cell">
               <span>{{ relayEndpointLabel(value.entry_address, value.listen_port) }}</span>
               <small class="secondary-text">{{ value.entry_host_mode === 'auto' ? '自动检测' : '手动' }}</small>
             </td>
-            <td>{{ value.owner_username && value.target_type === 'manual' ? '自定义落地' : relayTargetLabel(value) }}</td>
-            <td>
+            <td class="resizable-cell" :title="value.owner_username && value.target_type === 'manual' ? '自定义落地' : relayTargetLabel(value)">{{ value.owner_username && value.target_type === 'manual' ? '自定义落地' : relayTargetLabel(value) }}</td>
+            <td class="resizable-cell">
               <n-tag :type="value.enabled ? 'success' : 'default'" size="small">{{ value.enabled ? '启用' : '禁用' }}</n-tag>
               <small class="secondary-text" title="当前连接与地址信息，不代表连通性探测结果">{{ relayAvailability(value) }}</small>
             </td>

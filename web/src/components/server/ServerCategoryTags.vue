@@ -86,17 +86,20 @@ const overflowCount = computed(() => Math.max(0, names.value.length - visibleNam
 }
 
 .category-tags--grid {
-  display: grid;
-  grid-template-columns: repeat(var(--category-tag-columns, 3), minmax(0, 1fr));
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
   gap: 6px;
   width: 100%;
   height: 24px;
-  align-items: center;
 }
 
 .category-tags--grid :deep(.n-tag) {
-  width: 100%;
-  max-width: none;
+  flex: 0 0 calc((100% - (var(--category-tag-columns, 3) - 1) * 6px) / var(--category-tag-columns, 3));
+  width: calc((100% - (var(--category-tag-columns, 3) - 1) * 6px) / var(--category-tag-columns, 3));
+  max-width: calc((100% - (var(--category-tag-columns, 3) - 1) * 6px) / var(--category-tag-columns, 3));
+  min-width: 0;
   height: 24px;
   padding: 0 6px;
   justify-content: center;
@@ -131,7 +134,11 @@ const overflowCount = computed(() => Math.max(0, names.value.length - visibleNam
 }
 
 .category-tags--grid .category-tags-more {
-  width: 100%;
+  flex: 0 0 calc((100% - (var(--category-tag-columns, 3) - 1) * 6px) / var(--category-tag-columns, 3));
+  width: calc((100% - (var(--category-tag-columns, 3) - 1) * 6px) / var(--category-tag-columns, 3));
+  max-width: calc((100% - (var(--category-tag-columns, 3) - 1) * 6px) / var(--category-tag-columns, 3));
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .category-tags-more:hover {

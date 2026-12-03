@@ -85,8 +85,8 @@ test('分流方案操作使用独立横向按钮组，中转列表仅隐藏 Netw
   assert.match(management, /\.routing-preset-actions\s*\{[^}]*display:\s*flex;[^}]*flex-wrap:\s*nowrap;[^}]*align-items:\s*center;[^}]*gap:\s*8px;/s)
   assert.doesNotMatch(routingList, /class="modal-actions"/)
 
-  const relayList = relays.slice(relays.indexOf('<table class="server-table relay-table">'), relays.indexOf('</table>'))
-  assert.match(relayList, /<th>名称<\/th><th>服务器<\/th><th>入口<\/th><th>目标<\/th><th>状态<\/th><th>操作<\/th>/)
+  const relayList = relays.slice(relays.indexOf('<table class="server-table relay-table'), relays.indexOf('</table>'))
+  assert.match(relayList, /<th[^>]*>[\s\S]*?名称[\s\S]*?<\/th>[\s\S]*?<th[^>]*>[\s\S]*?服务器[\s\S]*?<\/th>[\s\S]*?<th[^>]*>[\s\S]*?入口[\s\S]*?<\/th>[\s\S]*?<th[^>]*>[\s\S]*?目标[\s\S]*?<\/th>[\s\S]*?<th[^>]*>[\s\S]*?状态[\s\S]*?<\/th>[\s\S]*?<th[^>]*>[\s\S]*?操作[\s\S]*?<\/th>/)
   assert.doesNotMatch(relayList, /<th>Network<\/th>|relayNetworkLabel\(value\.network\)/)
   assert.match(relays, /<span>Network<\/span>[\s\S]*v-model="network"/)
   assert.match(relays, /relayNetworkLabel\(selectedRelay\.network\)/)

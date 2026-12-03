@@ -1066,17 +1066,21 @@ td.server-actions {
   min-width: 920px;
 }
 
+.resizable-table,
 .server-list-table {
   table-layout: fixed;
   width: max-content;
   min-width: 100%;
 }
 
+.resizable-table th.resizable-th,
 .server-list-table th.resizable-th {
   position: relative;
   user-select: none;
 }
 
+.resizable-table th.resizable-th,
+.resizable-table td.resizable-cell,
 .server-list-table th.resizable-th,
 .server-list-table td.server-list-cell {
   border-right: 1px solid rgba(15, 23, 42, 0.06);
@@ -1084,6 +1088,7 @@ td.server-actions {
   text-overflow: ellipsis;
 }
 
+.resizable-table .col-resizer,
 .server-list-table .col-resizer {
   position: absolute;
   top: 0;
@@ -1094,6 +1099,7 @@ td.server-actions {
   z-index: 2;
 }
 
+.resizable-table .col-resizer::after,
 .server-list-table .col-resizer::after {
   content: '';
   position: absolute;
@@ -1106,6 +1112,8 @@ td.server-actions {
   transition: background-color 0.15s ease;
 }
 
+.resizable-table .col-resizer:hover::after,
+.resizable-table .col-resizer--active::after,
 .server-list-table .col-resizer:hover::after,
 .server-list-table .col-resizer--active::after {
   background: rgba(32, 128, 240, 0.55);
@@ -1133,6 +1141,22 @@ td.server-actions {
   vertical-align: middle;
 }
 
+.resizable-table th:not(.reorder-cell):not(.col-name),
+.resizable-table td:not(.reorder-cell):not(.col-name) {
+  text-align: center;
+}
+
+.resizable-table th.col-name,
+.resizable-table td.col-name {
+  text-align: left;
+}
+
+.resizable-table .server-status-tags,
+.resizable-table .server-action-buttons {
+  justify-content: center;
+}
+
+.resizable-table .server-actions,
 .server-list-table .server-actions {
   overflow: visible;
 }

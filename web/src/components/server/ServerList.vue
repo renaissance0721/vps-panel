@@ -15,14 +15,13 @@ import type {
   ServersViewState,
 } from '../../composables/useServers'
 import { beginDragPreview, endDragPreview } from '../../drag'
+import { useResizableColumns, type ColumnSpec } from '../../composables/useResizableColumns'
 import type { ServerCategory } from '../../types/server'
 import ServerCategoryFilter from './ServerCategoryFilter.vue'
 import ServerCategoryTags from './ServerCategoryTags.vue'
 
 type ActiveColumnKey = 'name' | 'tags' | 'owner' | 'status' | 'traffic' | 'expiration'
 type ArchivedColumnKey = 'name' | 'owner' | 'archivedAt' | 'createdAt'
-
-type ColumnSpec = { defaultWidth: number; minWidth: number; maxWidth: number }
 
 const ACTIVE_COLUMN_SPECS: Record<ActiveColumnKey, ColumnSpec> = {
   name: { defaultWidth: 210, minWidth: 140, maxWidth: 420 },
@@ -38,44 +37,6 @@ const ARCHIVED_COLUMN_SPECS: Record<ArchivedColumnKey, ColumnSpec> = {
   owner: { defaultWidth: 116, minWidth: 76, maxWidth: 220 },
   archivedAt: { defaultWidth: 180, minWidth: 130, maxWidth: 300 },
   createdAt: { defaultWidth: 180, minWidth: 130, maxWidth: 300 },
-}
-
-const ACTIVE_WIDTHS_STORAGE_KEY = 'vps-panel:server-table-widths:v1'
-const ARCHIVED_WIDTHS_STORAGE_KEY = 'vps-panel:archived-server-table-widths:v1'
-
-function clampWidth(value: number, spec: ColumnSpec): number {
-  return Math.round(Math.min(spec.maxWidth, Math.max(spec.minWidth, value)))
-}
-
-function loadColumnWidths<K extends string>(storageKey: string, specs: Record<K, ColumnSpec>): Record<K, number> {
-  const result = {} as Record<K, number>
-  for (const key of Object.keys(specs) as K[]) {
-    result[key] = specs[key].defaultWidth
-  }
-  if (typeof window === 'undefined' || !window.localStorage) return result
-  try {
-    const raw = window.localStorage.getItem(storageKey)
-    if (!raw) return result
-    const parsed = JSON.parse(raw) as Record<string, unknown>
-    for (const key of Object.keys(specs) as K[]) {
-      const value = parsed?.[key]
-      if (typeof value === 'number' && Number.isFinite(value)) {
-        result[key] = clampWidth(value, specs[key])
-      }
-    }
-  } catch {
-    // Ignore malformed stored column widths.
-  }
-  return result
-}
-
-function saveColumnWidths(storageKey: string, widths: Record<string, number>) {
-  if (typeof window === 'undefined' || !window.localStorage) return
-  try {
-    window.localStorage.setItem(storageKey, JSON.stringify(widths))
-  } catch {
-    // Ignore storage quota or private-mode errors.
-  }
 }
 
 const props = withDefaults(defineProps<{
@@ -127,88 +88,45 @@ const categoryFilter = ref<number | 'all' | 'uncategorized'>('all')
 const filteredServers = computed(() => servers.value.filter(server => categoryFilter.value === 'all' || (categoryFilter.value === 'uncategorized' ? !(server.category_ids ?? []).length : (server.category_ids ?? []).includes(categoryFilter.value))))
 watch(categoryFilter, () => { if (draggedID.value !== null) endDrag() })
 
-const activeColumnWidths = ref<Record<ActiveColumnKey, number>>(
-  loadColumnWidths(ACTIVE_WIDTHS_STORAGE_KEY, ACTIVE_COLUMN_SPECS),
-)
-const archivedColumnWidths = ref<Record<ArchivedColumnKey, number>>(
-  loadColumnWidths(ARCHIVED_WIDTHS_STORAGE_KEY, ARCHIVED_COLUMN_SPECS),
-)
-const resizingColumn = ref<string | null>(null)
+const {
+  widths: activeColumnWidths,
+  resizingKey: activeResizingKey,
+  startResize: startActiveColumnResize,
+  resetWidth: resetActiveColumnWidth,
+} = useResizableColumns('vps-panel:server-table-widths:v1', ACTIVE_COLUMN_SPECS)
 
-let activeResizeCleanup: (() => void) | null = null
+const {
+  widths: archivedColumnWidths,
+  resizingKey: archivedResizingKey,
+  startResize: startArchivedColumnResize,
+  resetWidth: resetArchivedColumnWidth,
+} = useResizableColumns('vps-panel:archived-server-table-widths:v1', ARCHIVED_COLUMN_SPECS)
 
-function stopColumnResize() {
-  if (activeResizeCleanup) {
-    activeResizeCleanup()
-    activeResizeCleanup = null
-  }
-  resizingColumn.value = null
-}
+const resizingColumn = computed(() => (
+  activeResizingKey.value
+    ? `active:${activeResizingKey.value}`
+    : archivedResizingKey.value
+      ? `archived:${archivedResizingKey.value}`
+      : null
+))
 
 function startColumnResize(
   event: PointerEvent,
   table: 'active' | 'archived',
   key: ActiveColumnKey | ArchivedColumnKey,
 ) {
-  if (event.button !== 0 || typeof window === 'undefined') return
-  event.preventDefault()
-  event.stopPropagation()
-  stopColumnResize()
-
-  const startX = event.clientX
-  const isArchived = table === 'archived'
-  const spec = isArchived
-    ? ARCHIVED_COLUMN_SPECS[key as ArchivedColumnKey]
-    : ACTIVE_COLUMN_SPECS[key as ActiveColumnKey]
-  const startWidth = isArchived
-    ? archivedColumnWidths.value[key as ArchivedColumnKey]
-    : activeColumnWidths.value[key as ActiveColumnKey]
-
-  resizingColumn.value = `${table}:${key}`
-  const previousCursor = document.body.style.cursor
-  const previousUserSelect = document.body.style.userSelect
-  document.body.style.cursor = 'col-resize'
-  document.body.style.userSelect = 'none'
-
-  const onMove = (moveEvent: PointerEvent) => {
-    const nextWidth = clampWidth(startWidth + (moveEvent.clientX - startX), spec)
-    if (isArchived) {
-      archivedColumnWidths.value = { ...archivedColumnWidths.value, [key]: nextWidth }
-    } else {
-      activeColumnWidths.value = { ...activeColumnWidths.value, [key]: nextWidth }
-    }
-  }
-
-  const onEnd = () => {
-    saveColumnWidths(
-      isArchived ? ARCHIVED_WIDTHS_STORAGE_KEY : ACTIVE_WIDTHS_STORAGE_KEY,
-      isArchived ? archivedColumnWidths.value : activeColumnWidths.value,
-    )
-    stopColumnResize()
-  }
-
-  window.addEventListener('pointermove', onMove)
-  window.addEventListener('pointerup', onEnd)
-  window.addEventListener('pointercancel', onEnd)
-
-  activeResizeCleanup = () => {
-    window.removeEventListener('pointermove', onMove)
-    window.removeEventListener('pointerup', onEnd)
-    window.removeEventListener('pointercancel', onEnd)
-    document.body.style.cursor = previousCursor
-    document.body.style.userSelect = previousUserSelect
+  if (table === 'archived') {
+    startArchivedColumnResize(event, key as ArchivedColumnKey)
+  } else {
+    startActiveColumnResize(event, key as ActiveColumnKey)
   }
 }
 
 function resetColumnWidth(table: 'active' | 'archived', key: ActiveColumnKey | ArchivedColumnKey) {
   if (table === 'archived') {
-    const columnKey = key as ArchivedColumnKey
-    archivedColumnWidths.value = { ...archivedColumnWidths.value, [columnKey]: ARCHIVED_COLUMN_SPECS[columnKey].defaultWidth }
-    saveColumnWidths(ARCHIVED_WIDTHS_STORAGE_KEY, archivedColumnWidths.value)
+    resetArchivedColumnWidth(key as ArchivedColumnKey)
   } else {
-    const columnKey = key as ActiveColumnKey
-    activeColumnWidths.value = { ...activeColumnWidths.value, [columnKey]: ACTIVE_COLUMN_SPECS[columnKey].defaultWidth }
-    saveColumnWidths(ACTIVE_WIDTHS_STORAGE_KEY, activeColumnWidths.value)
+    resetActiveColumnWidth(key as ActiveColumnKey)
   }
 }
 
@@ -241,7 +159,6 @@ async function dropServer(id: number, archived: boolean) {
 }
 onUnmounted(() => {
   if (draggedID.value !== null) endDrag()
-  stopColumnResize()
 })
 </script>
 
@@ -256,7 +173,7 @@ onUnmounted(() => {
             <n-empty v-if="servers.length === 0" description="当前没有服务器" />
             <n-empty v-else-if="filteredServers.length === 0" description="没有匹配的服务器" />
             <div v-else class="server-table-wrap">
-              <table class="server-table server-list-table">
+              <table class="server-table server-list-table resizable-table">
                 <colgroup>
                   <col style="width: 36px" />
                   <col :style="{ width: `${activeColumnWidths.name}px` }" />
@@ -270,7 +187,7 @@ onUnmounted(() => {
                 <thead>
                   <tr>
                     <th class="reorder-cell" aria-label="排序"></th>
-                    <th class="resizable-th">
+                    <th class="resizable-th col-name">
                       <span>名称</span>
                       <span
                         class="col-resizer"
@@ -333,12 +250,12 @@ onUnmounted(() => {
                     <th>操作</th>
                   </tr>
                 </thead>
-                <TransitionGroup tag="tbody" name="table-row-order">
+                <TransitionGroup :key="categoryFilter" tag="tbody" name="table-row-order">
                   <tr v-for="value in filteredServers" :key="value.id" :class="{ 'row-dragging': draggedID === value.id, 'row-drop-target': dropTargetID === value.id }" @dragover="dragOver($event, value.id, false)" @dragleave="dropTargetID === value.id && (dropTargetID = null)" @drop.prevent="dropServer(value.id, false)">
                     <td class="reorder-cell">
                       <span class="drag-handle" :class="{ 'drag-handle--disabled': serverReorderingID !== null || categoryFilter !== 'all' }" :draggable="serverReorderingID === null && categoryFilter === 'all'" :title="categoryFilter === 'all' ? '拖动排序' : '请先选择全部分类后排序'" @dragstart="startDrag($event, value.id, false)" @dragend="endDrag"><span></span><span></span><span></span></span>
                     </td>
-                    <td class="server-list-cell">
+                    <td class="server-list-cell col-name">
                       <div class="server-name-cell">
                         <span class="server-name-text" :title="value.name">{{ value.name }}</span>
                         <n-tag :type="value.visibility === 'private' ? 'warning' : 'default'" size="small">
@@ -431,7 +348,7 @@ onUnmounted(() => {
           <n-card v-if="serverListMode === 'archived'" title="已移除服务器" :bordered="true">
             <n-empty v-if="archivedServers.length === 0" description="当前没有已移除服务器" />
             <div v-else class="server-table-wrap">
-              <table class="server-table server-list-table">
+              <table class="server-table server-list-table resizable-table">
                 <colgroup>
                   <col style="width: 36px" />
                   <col :style="{ width: `${archivedColumnWidths.name}px` }" />
@@ -443,7 +360,7 @@ onUnmounted(() => {
                 <thead>
                   <tr>
                     <th class="reorder-cell" aria-label="排序"></th>
-                    <th class="resizable-th">
+                    <th class="resizable-th col-name">
                       <span>名称</span>
                       <span
                         class="col-resizer"
@@ -491,7 +408,7 @@ onUnmounted(() => {
                     <td class="reorder-cell">
                       <span class="drag-handle" :class="{ 'drag-handle--disabled': serverReorderingID !== null }" :draggable="serverReorderingID === null" title="拖动排序" @dragstart="startDrag($event, value.id, true)" @dragend="endDrag"><span></span><span></span><span></span></span>
                     </td>
-                    <td class="server-list-cell">
+                    <td class="server-list-cell col-name">
                       <div class="server-name-cell">
                         <span class="server-name-text" :title="value.name">{{ value.name }}</span>
                         <n-tag :type="value.visibility === 'private' ? 'warning' : 'default'" size="small">

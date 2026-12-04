@@ -1,0 +1,78 @@
+name: Gitea Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: panel/go.mod
+          cache-dependency-path: panel/go.sum
+      - name: Test and build web
+        working-directory: web
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - name: Test, vet and build Go
+        working-directory: panel
+        run: |
+          go test ./...
+          go vet ./...
+          go build ./...
+      - name: Build release assets
+        env:
+          RELEASE_VERSION: ${{ gitea.ref_name }}
+        run: |
+          set -eu
+          mkdir -p release-assets
+          for arch in amd64 arm64; do
+            mkdir -p "package-$arch/web"
+            cp -a web/dist/. "package-$arch/web/"
+            (cd panel && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build \
+              -trimpath -ldflags="-s -w -X main.panelVersion=$RELEASE_VERSION" \
+              -o "../package-$arch/vps-panel" ./cmd/panel)
+            tar -C "package-$arch" -czf "release-assets/vps-panel-linux-$arch.tar.gz" vps-panel web
+            (cd panel && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build \
+              -trimpath -ldflags="-s -w -X main.agentVersion=$RELEASE_VERSION" \
+              -o "../release-assets/vps-panel-agent-linux-$arch" ./cmd/agent)
+          done
+          (cd release-assets && sha256sum vps-panel-agent-linux-amd64 vps-panel-agent-linux-arm64 > SHA256SUMS)
+      - name: Publish Gitea Release
+        if: startsWith(gitea.ref, 'refs/tags/')
+        env:
+          RELEASE_VERSION: ${{ gitea.ref_name }}
+          API_URL: ${{ gitea.api_url }}
+          REPOSITORY: ${{ gitea.repository }}
+          RELEASE_TOKEN: ${{ secrets.GITEA_TOKEN }}
+        run: |
+          set -eu
+          git for-each-ref "refs/tags/$RELEASE_VERSION" --format='%(contents)' > release-notes.md
+          node -e 'const fs = require("fs"); fs.writeFileSync("release.json", JSON.stringify({tag_name: process.env.RELEASE_VERSION, name: process.env.RELEASE_VERSION, body: fs.readFileSync("release-notes.md", "utf8"), draft: true}));'
+          release_api="$API_URL/repos/$REPOSITORY/releases"
+          curl --fail --silent --show-error -X POST -H "Authorization: token $RELEASE_TOKEN" \
+            -H 'Content-Type: application/json' --data-binary @release.json "$release_api" > release-result.json
+          release_id=$(node -e 'const r = require("./release-result.json"); if (!Number.isSafeInteger(r.id) || r.id <= 0) process.exit(1); console.log(r.id)')
+          for asset in release-assets/*; do
+            curl --fail --silent --show-error -X POST -H "Authorization: token $RELEASE_TOKEN" \
+              -F "attachment=@$asset" "$release_api/$release_id/assets" > /dev/null
+          done
+          curl --fail --silent --show-error -X PATCH -H "Authorization: token $RELEASE_TOKEN" \
+            -H 'Content-Type: application/json' --data '{"draft":false}' "$release_api/$release_id" > /dev/null

@@ -27,7 +27,7 @@ Panel 与 Agent 通过认证 WebSocket 保持连接，统一管理 VPS 状态、
 ### IP 安装
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/renaissance0721/vps-panel/main/scripts/install-panel.sh | sudo bash -s -- \
+curl -fsSL https://git.lvrin.com/refrain/vps-panel/raw/branch/main/scripts/install-panel.sh | sudo bash -s -- \
   --domain :80 \
   --proxy-mode external
 ```
@@ -42,7 +42,7 @@ curl -fsSL https://raw.githubusercontent.com/renaissance0721/vps-panel/main/scri
 先将域名解析到 Panel 所在 VPS，并确保 TCP 80 / 443 可从公网访问：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/renaissance0721/vps-panel/main/scripts/install-panel.sh | sudo bash -s -- \
+curl -fsSL https://git.lvrin.com/refrain/vps-panel/raw/branch/main/scripts/install-panel.sh | sudo bash -s -- \
   --domain panel.example.com \
   --proxy-mode caddy
 ```
@@ -55,7 +55,7 @@ curl -fsSL https://raw.githubusercontent.com/renaissance0721/vps-panel/main/scri
 已有 Nginx、Nginx Proxy Manager、Traefik 或 Cloudflare Tunnel 时使用 external 模式：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/renaissance0721/vps-panel/main/scripts/install-panel.sh | sudo bash -s -- \
+curl -fsSL https://git.lvrin.com/refrain/vps-panel/raw/branch/main/scripts/install-panel.sh | sudo bash -s -- \
   --domain panel.example.com \
   --proxy-mode external
 ```
@@ -279,13 +279,21 @@ Vite 开发服务器将 `/api` 转发给本地 Panel；订阅链接使用 Panel 
 
 ## Release
 
-推送 `v*` tag 会触发 [Release workflow](.github/workflows/release.yml)，产出：
+配置好 Gitea Actions Runner 后，推送 `v*` tag 会触发 [Release workflow](.gitea/workflows/release.yml)，产出：
 
 - `vps-panel-linux-amd64.tar.gz` / `vps-panel-linux-arm64.tar.gz`：Panel 与构建后的 Web。
 - `vps-panel-agent-linux-amd64` / `vps-panel-agent-linux-arm64`：Agent 二进制。
 - `SHA256SUMS`：Agent 二进制的 SHA-256 校验值。
 
-正式版本以 [GitHub Releases](https://github.com/renaissance0721/vps-panel/releases) 为准。
+正式版本以 [Gitea Releases](https://git.lvrin.com/refrain/vps-panel/releases) 为准。下载需要仓库和发布附件可公开访问。
+
+从 GitHub 迁移已有安装时，先在 Gitea 发布包含上述全部附件的新版本。然后在 Panel 主机执行以下命令，安装器会读取已有配置并更新 `vp`；此操作会重启 Panel。
+
+```bash
+curl -fsSL https://git.lvrin.com/refrain/vps-panel/raw/branch/main/scripts/install-panel.sh | sudo bash
+```
+
+旧版 Agent 的自升级程序仍指向 GitHub，首次切换时请使用新版 Panel 页面提供的 Agent 升级脚本，脚本会重启 Agent。升级后的 Agent 才会从 Gitea 自升级。
 
 ## Docker（可选）
 

@@ -2,8 +2,8 @@
 
 set -eu
 
-REPOSITORY="renaissance0721/vps-panel"
-RELEASES_BASE="https://github.com/${REPOSITORY}/releases"
+REPOSITORY="refrain/vps-panel"
+RELEASES_BASE="https://git.lvrin.com/${REPOSITORY}/releases"
 AGENT_DIR="/opt/vps-panel/agent"
 BINARY_PATH="${AGENT_DIR}/vps-panel-agent"
 CONFIG_DIR="/etc/vps-panel-agent"
@@ -311,10 +311,10 @@ service_path="${temporary_dir}/${SERVICE_NAME}"
 
 if [ -n "$agent_version" ]; then
   download_base="${RELEASES_BASE}/download/${agent_version}"
-  log "Downloading ${asset_name} from GitHub Release ${agent_version}..."
+  log "Downloading ${asset_name} from Gitea Release ${agent_version}..."
 else
-  download_base="${RELEASES_BASE}/latest/download"
-  log "Downloading ${asset_name} from the latest GitHub Release..."
+  download_base="${RELEASES_BASE}/download/latest"
+  log "Downloading ${asset_name} from the latest Gitea Release..."
 fi
 curl --proto '=https' --tlsv1.2 -fL --retry 3 --retry-delay 2 \
   "${download_base}/${asset_name}" -o "$download_path"

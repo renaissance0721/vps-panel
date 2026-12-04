@@ -2,9 +2,9 @@
 
 set -Eeuo pipefail
 
-readonly REPOSITORY="renaissance0721/vps-panel"
-readonly RELEASE_DOWNLOAD_BASE="https://github.com/${REPOSITORY}/releases/latest/download"
-readonly REMOTE_MANAGER="https://raw.githubusercontent.com/${REPOSITORY}/main/scripts/vp"
+readonly REPOSITORY="refrain/vps-panel"
+readonly RELEASE_DOWNLOAD_BASE="https://git.lvrin.com/${REPOSITORY}/releases/download/latest"
+readonly REMOTE_MANAGER="https://git.lvrin.com/${REPOSITORY}/raw/branch/main/scripts/vp"
 readonly ROOT_DIR="/opt/vps-panel"
 readonly INSTALL_DIR="/opt/vps-panel/panel"
 readonly INSTALL_MARKER="/opt/vps-panel/panel/.vps-panel-install"
@@ -671,7 +671,7 @@ archive_path="${temporary_dir}/${archive_name}"
 payload_dir="${temporary_dir}/payload"
 install -d -m 0755 "$payload_dir"
 
-log "Downloading ${archive_name} from the latest GitHub Release..."
+log "Downloading ${archive_name} from the latest Gitea Release..."
 curl --proto '=https' --tlsv1.2 -fL --retry 10 --retry-all-errors --retry-delay 6 --retry-max-time 60 \
   "${RELEASE_DOWNLOAD_BASE}/${archive_name}" \
   -o "$archive_path"

@@ -27,7 +27,7 @@ const (
 var (
 	agentManagedDir   = "/opt/vps-panel/agent"
 	agentManagedPath  = agentManagedDir + "/vps-panel-agent"
-	releasesBaseURL   = "https://github.com/renaissance0721/vps-panel/releases/download"
+	releasesBaseURL   = "https://git.lvrin.com/refrain/vps-panel/releases/download"
 	runUpgradeCommand = func(ctx context.Context, name string, arguments ...string) ([]byte, error) {
 		return exec.CommandContext(ctx, name, arguments...).CombinedOutput()
 	}

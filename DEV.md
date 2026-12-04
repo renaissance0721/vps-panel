@@ -408,9 +408,10 @@ Panel 本地运行读取 `PANEL_LISTEN_ADDR`、`PANEL_DATA_DIR`、`PANEL_WEB_DIR
 原生安装另外保存公开地址 `PANEL_DOMAIN` 和代理管理方式 `PANEL_PROXY_MODE=caddy|external`。caddy 新安装默认监听 `127.0.0.1:8080`，external 新安装默认监听 `0.0.0.0:8080`；升级保留环境文件中的有效域名、监听地址和代理模式。
 只有 caddy 模式管理 `/etc/caddy/vps-panel.caddy` 及 Caddyfile 中对应的精确 import。缺少 `PANEL_PROXY_MODE` 的旧安装仅在两项所有权标记都存在时推断为 caddy，否则推断为 external。IP 模式和 Compose 的对外端口不同，以 README 的对应安装方式为准。
 
-Release workflow 对 `v*` tag 构建 Linux amd64 / arm64 的 Panel 和 Agent，版本由构建参数注入。
+Gitea Release workflow 对 `v*` tag 构建 Linux amd64 / arm64 的 Panel 和 Agent，版本由构建参数注入。仓库需启用 Actions，配置带 `ubuntu-latest` 标签的在线 Runner，并允许任务令牌写入 Release。
 Panel 压缩包带构建后的 Web；`SHA256SUMS` 当前覆盖 Agent 文件。手动 workflow dispatch 可构建，但发布 Release 的步骤以 tag 为条件。
 发布验证应对应 tag 的实际 commit 和上传产物，不能只看本地代码或工作流已启动。
+工作流先创建草稿并上传全部附件，完成后才公开；上传失败时保留草稿，需检查并处理草稿后再重试。
 
 ## 18. Security
 

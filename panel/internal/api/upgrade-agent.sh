@@ -2,7 +2,7 @@
 
 set -eu
 
-REPOSITORY="renaissance0721/vps-panel"
+REPOSITORY="refrain/vps-panel"
 VERSION="__PANEL_VERSION__"
 AGENT_DIR="/opt/vps-panel/agent"
 BINARY_PATH="${AGENT_DIR}/vps-panel-agent"
@@ -281,7 +281,7 @@ trap on_exit 0
 trap 'exit 1' HUP INT TERM
 
 asset_name="vps-panel-agent-linux-${architecture}"
-download_base="https://github.com/${REPOSITORY}/releases/download/${VERSION}"
+download_base="https://git.lvrin.com/${REPOSITORY}/releases/download/${VERSION}"
 download_path="${temporary_dir}/${asset_name}"
 checksums_path="${temporary_dir}/SHA256SUMS"
 service_path="${temporary_dir}/${SERVICE_NAME}"

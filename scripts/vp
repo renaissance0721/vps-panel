@@ -14,7 +14,7 @@ readonly DB_TOOL_PATH="/opt/vps-panel/vps-panel-db-tool"
 readonly CADDY_FILE="/etc/caddy/Caddyfile"
 readonly CADDY_SNIPPET="/etc/caddy/vps-panel.caddy"
 readonly CADDY_IMPORT="import /etc/caddy/vps-panel.caddy"
-readonly REMOTE_INSTALLER="https://raw.githubusercontent.com/renaissance0721/vps-panel/main/scripts/install-panel.sh"
+readonly REMOTE_INSTALLER="https://git.lvrin.com/refrain/vps-panel/raw/branch/main/scripts/install-panel.sh"
 
 fail() {
   printf '[vps-panel] Error: %s\n' "$*" >&2
@@ -151,7 +151,7 @@ update_panel() {
   domain="$(current_domain)"
   proxy_mode="$(current_proxy_mode)"
   listen_address="$(current_listen_address)"
-  printf '[vps-panel] Updating Panel from the latest GitHub Release...\n'
+  printf '[vps-panel] Updating Panel from the latest Gitea Release...\n'
   run_latest_installer "$domain" "$proxy_mode" "$listen_address"
 }
 
@@ -318,7 +318,7 @@ usage() {
 Usage: vp [command]
 
 Commands:
-  update      Download and install the latest GitHub Release
+  update      Download and install the latest Gitea Release
   db check    Check SQLite integrity, foreign keys, and business references
   db repair   Back up SQLite and repair safe orphan ordering rows
   domain [DOMAIN]             Change only the public Panel domain

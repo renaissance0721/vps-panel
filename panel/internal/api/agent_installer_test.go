@@ -46,7 +46,7 @@ func TestInstallAgentScript(t *testing.T) {
 		"ReadWritePaths=/opt/vps-panel/agent /var/lib/vps-panel/agent /etc/systemd/system",
 		"vps-panel-agent-linux-${architecture}",
 		"${RELEASES_BASE}/download/${agent_version}",
-		"${RELEASES_BASE}/latest/download",
+		"${RELEASES_BASE}/download/latest",
 		"/opt/vps-panel/agent",
 		`service_file="/etc/systemd/system/${SERVICE_NAME}.service"`,
 		"/etc/init.d/${SERVICE_NAME}",
@@ -213,14 +213,14 @@ func TestBootstrapAgentUpgradeScriptPreservesRegistrationAndDoesNotRegister(t *t
 }
 
 func TestReleaseWorkflowPublishesAgentChecksums(t *testing.T) {
-	workflow, err := os.ReadFile("../../../.github/workflows/release.yml")
+	workflow, err := os.ReadFile("../../../.gitea/workflows/release.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	source := string(workflow)
 	for _, expected := range []string{
 		"sha256sum", "vps-panel-agent-linux-amd64", "vps-panel-agent-linux-arm64",
-		"> SHA256SUMS", "gh release upload", "release-assets/*",
+		"> SHA256SUMS", "release-assets/*", "draft: true", `--data '{"draft":false}'`,
 	} {
 		if !strings.Contains(source, expected) {
 			t.Fatalf("release workflow is missing %q", expected)

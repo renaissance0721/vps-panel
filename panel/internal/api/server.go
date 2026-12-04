@@ -688,6 +688,10 @@ func writeServerError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "Agent 升级请求无效")
 	case errors.Is(err, agentcontrol.ErrAgentUpgradeUnsupported):
 		writeError(w, http.StatusConflict, "该 Agent 不支持官方自动升级")
+	case errors.Is(err, agentcontrol.ErrDecommissionUpgradeBlocked):
+		writeError(w, http.StatusConflict, "服务器正在删除，仅删除失败时可升级 Agent 以恢复")
+	case errors.Is(err, agentcontrol.ErrAgentUpgradeInProgress):
+		writeError(w, http.StatusConflict, "Agent 正在升级，请稍后重试")
 	case errors.Is(err, relaystore.ErrTargetUnavailable):
 		writeError(w, http.StatusConflict, "中转目标地址不可用，请设置目标 Proxy 的手动入口地址或等待目标服务器上报对应公网地址")
 	default:

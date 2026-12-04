@@ -43,6 +43,10 @@ func (s *server) getAgentConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	state, err := s.agents.GetDesiredState(r.Context(), agent.ID, agent.ServerID)
 	if err != nil {
+		if errors.Is(err, agentcontrol.ErrAgentUpgradeInProgress) {
+			writeServerError(w, err)
+			return
+		}
 		message := desiredStateFailureMessage()
 		if errors.Is(err, agentcontrol.ErrChinaWhitelistUnsupported) {
 			message = "当前 Agent 不支持中国 IP 入站白名单，请升级 Agent"
@@ -199,9 +203,6 @@ func (s *server) upgradeAgent(w http.ResponseWriter, r *http.Request, user auth.
 		return
 	}
 	if !s.requireServerAccess(w, r, user, id) {
-		return
-	}
-	if !s.requireMutableServer(w, r, id) {
 		return
 	}
 	targetVersion := formalReleaseVersion(s.panelVersion)

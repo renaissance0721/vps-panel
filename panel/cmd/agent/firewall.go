@@ -45,6 +45,40 @@ func newSingboxFirewall() *proxyFirewall {
 	return &proxyFirewall{owner: "singbox", lookPath: exec.LookPath, runCommand: runFirewallCommand, hasNetAdmin: hasEffectiveNetAdmin}
 }
 
+// Verify the exact owned nft table even if a runtime ownership marker is gone.
+func (f *proxyFirewall) purgeNFTChecked(ctx context.Context, dryRun bool) error {
+	table := "vps_panel_" + f.owner
+	command, err := f.lookPath("nft")
+	if err != nil {
+		if _, err := inspectOwnedNFTNative(ctx, table, "input", f.nftOwnerComment(), !dryRun); err != nil {
+			return firewallError("cannot verify managed nftables table", nil)
+		}
+		return nil
+	}
+	tables, err := f.runCommand(ctx, command, "list", "tables")
+	if err != nil || len(tables) >= managedProxyFirewallOutputMax {
+		return firewallError("cannot inspect nftables tables", nil)
+	}
+	if !nftTablesContain(string(tables), "inet", table) {
+		return nil
+	}
+	chain, err := f.runCommand(ctx, command, "list", "chain", "inet", table, "input")
+	if err != nil || len(chain) >= managedProxyFirewallOutputMax || !f.hasNFTOwnership(string(chain)) {
+		return firewallError("cannot verify managed nftables ownership", nil)
+	}
+	if dryRun {
+		return nil
+	}
+	if _, err := f.runCommand(ctx, command, "delete", "table", "inet", table); err != nil {
+		return firewallError("delete managed nftables table", nil)
+	}
+	tables, err = f.runCommand(ctx, command, "list", "tables")
+	if err != nil || len(tables) >= managedProxyFirewallOutputMax || nftTablesContain(string(tables), "inet", table) {
+		return firewallError("managed nftables table remains unverified", nil)
+	}
+	return nil
+}
+
 func runFirewallCommand(ctx context.Context, name string, arguments ...string) ([]byte, error) {
 	command := exec.CommandContext(ctx, name, arguments...)
 	output := &cappedBuffer{limit: managedProxyFirewallOutputMax}

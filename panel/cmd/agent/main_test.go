@@ -1334,7 +1334,7 @@ func TestValidateProbeDesiredStateAndDecommission(t *testing.T) {
 	if sync.prepareSelfUninstall == nil {
 		t.Fatal("Probe config synchronizer missing prepareSelfUninstall")
 	}
-	if err := sync.applyDecommission(t.Context(), decommission); err != nil {
-		t.Fatalf("Probe applyDecommission error = %v", err)
+	if err := sync.applyDecommission(t.Context(), unsupported[0]); !errors.Is(err, errUnsupportedManagedConfig) {
+		t.Fatalf("Probe applyDecommission accepted unsupported state: %v", err)
 	}
 }

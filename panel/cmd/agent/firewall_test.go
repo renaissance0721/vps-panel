@@ -10,6 +10,41 @@ import (
 	"testing"
 )
 
+func TestDecommissionNFTPreflightProtectsForeignTablesAndVerifiesRemoval(t *testing.T) {
+	f := newProxyFirewall()
+	f.lookPath = func(string) (string, error) { return "nft", nil }
+	owned, deleted := false, false
+	f.runCommand = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		if len(args) >= 2 && args[0] == "list" && args[1] == "tables" {
+			if deleted {
+				return nil, nil
+			}
+			return []byte("table inet vps_panel_proxy\n"), nil
+		}
+		if len(args) >= 2 && args[0] == "list" && args[1] == "chain" {
+			if owned {
+				return []byte(`counter comment "vps-panel-proxy-owner"`), nil
+			}
+			return []byte(`counter comment "foreign"`), nil
+		}
+		if len(args) > 0 && args[0] == "delete" {
+			deleted = true
+			return nil, nil
+		}
+		return nil, errors.New("unexpected command")
+	}
+	if err := f.purgeNFTChecked(t.Context(), true); err == nil || deleted {
+		t.Fatalf("foreign table was accepted or deleted: %v", err)
+	}
+	owned = true
+	if err := f.purgeNFTChecked(t.Context(), true); err != nil || deleted {
+		t.Fatalf("preflight changed owned table: %v", err)
+	}
+	if err := f.purgeNFTChecked(t.Context(), false); err != nil || !deleted {
+		t.Fatalf("owned table not cleaned: %v", err)
+	}
+}
+
 func TestIsolatedFirewallOwnersDoNotClaimEachOthersRules(t *testing.T) {
 	a := &proxyFirewall{owner: "hy2_11"}
 	b := &proxyFirewall{owner: "hy2_12"}

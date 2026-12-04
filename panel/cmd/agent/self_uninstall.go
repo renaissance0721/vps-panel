@@ -18,7 +18,8 @@ const (
 )
 
 var (
-	selfUninstallTempDir               = "/var/tmp"
+	// systemd PrivateTmp isolates /var/tmp from the transient uninstall unit.
+	selfUninstallTempDir               = agentManagedDir
 	detectSelfUninstallHostEnvironment = detectHostEnvironment
 	locateSelfUninstallExecutable      = os.Executable
 	lookPathSelfUninstall              = exec.LookPath

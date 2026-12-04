@@ -12,6 +12,39 @@ import (
 	"github.com/renaissance0721/vps-panel/panel/internal/agentcontrol"
 )
 
+func TestHoppingDecommissionRequiresVerifiedOwnershipWithoutNFT(t *testing.T) {
+	manager := newHY2HoppingManager()
+	manager.journalPath = filepath.Join(t.TempDir(), "hopping-owned")
+	manager.lookPath = func(string) (string, error) { return "", errors.New("missing") }
+	if err := os.WriteFile(manager.journalPath, []byte("managed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager.inspectNativeNFT = func(_ context.Context, table, chain, marker string, remove bool) (bool, error) {
+		if table != hy2HoppingTable || chain != "prerouting" || marker != hy2HoppingMarker || remove {
+			t.Fatalf("unexpected preflight %s %s %s remove=%t", table, chain, marker, remove)
+		}
+		return false, errors.New("unverified")
+	}
+	if err := manager.purgeChecked(t.Context(), true); !errors.Is(err, errHoppingUnsupported) {
+		t.Fatalf("unverified cleanup = %v", err)
+	}
+	if _, err := os.Stat(manager.journalPath); err != nil {
+		t.Fatalf("unverified cleanup removed journal: %v", err)
+	}
+	manager.inspectNativeNFT = func(_ context.Context, _, _, _ string, remove bool) (bool, error) {
+		if !remove {
+			t.Fatal("cleanup did not request removal")
+		}
+		return true, nil
+	}
+	if err := manager.purgeChecked(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(manager.journalPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("verified cleanup left journal: %v", err)
+	}
+}
+
 func TestHoppingForeignXTExpressions(t *testing.T) {
 	ranges := []hy2HoppingRule{{listen: "0.0.0.0", start: 20000, end: 20100}}
 	for _, tc := range []struct {

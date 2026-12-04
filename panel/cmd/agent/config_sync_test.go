@@ -295,13 +295,13 @@ func TestDecommissionReportsSuccessBeforeStartingSelfUninstall(t *testing.T) {
 	if err := synchronizer.sync(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"purge", "prepare", "report", "activate"}
+	want := []string{"prepare", "purge", "report", "activate"}
 	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("decommission order = %v, want %v", events, want)
 	}
 }
 
-func TestDecommissionFailureReportsFailedAndDoesNotPrepareSelfUninstall(t *testing.T) {
+func TestDecommissionFailureReportsFailedAndRemovesPreparedHelper(t *testing.T) {
 	results := make(chan configResult, 1)
 	panel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
@@ -321,9 +321,12 @@ func TestDecommissionFailureReportsFailedAndDoesNotPrepareSelfUninstall(t *testi
 	synchronizer.applyDecommission = func(context.Context, desiredState) error {
 		return fmt.Errorf("%w: private path and command output", errManagedRuntimePurge)
 	}
+	helper := filepath.Join(t.TempDir(), "helper")
+	if err := os.WriteFile(helper, []byte("helper"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	synchronizer.prepareSelfUninstall = func() (*preparedSelfUninstall, error) {
-		t.Fatal("failed cleanup prepared self-uninstall")
-		return nil, nil
+		return &preparedSelfUninstall{helperPath: helper}, nil
 	}
 	if err := synchronizer.sync(t.Context()); !errors.Is(err, errManagedRuntimePurge) {
 		t.Fatalf("sync error = %v", err)
@@ -331,6 +334,38 @@ func TestDecommissionFailureReportsFailedAndDoesNotPrepareSelfUninstall(t *testi
 	result := <-results
 	if result.Status != "failed" || result.Message != errManagedRuntimePurge.Error() {
 		t.Fatalf("failed decommission result = %+v", result)
+	}
+	if _, err := os.Stat(helper); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("prepared helper remains after failed cleanup: %v", err)
+	}
+}
+
+func TestDecommissionDoesNotPurgeIfSelfUninstallCannotBePrepared(t *testing.T) {
+	results := make(chan configResult, 1)
+	panel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode(desiredState{Version: 4, Decommission: true})
+			return
+		}
+		var result configResult
+		_ = json.NewDecoder(r.Body).Decode(&result)
+		results <- result
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer panel.Close()
+	synchronizer := newConfigSynchronizer(config{PanelURL: panel.URL}, panel.Client())
+	synchronizer.prepareSelfUninstall = func() (*preparedSelfUninstall, error) {
+		return nil, errors.New("private diagnostic")
+	}
+	synchronizer.applyDecommission = func(context.Context, desiredState) error {
+		t.Fatal("purge ran without a prepared uninstall helper")
+		return nil
+	}
+	if err := synchronizer.sync(t.Context()); !errors.Is(err, errAgentSelfUninstallLaunch) {
+		t.Fatalf("sync error = %v", err)
+	}
+	if result := <-results; result.Status != "failed" || result.Message != errAgentSelfUninstallLaunch.Error() {
+		t.Fatalf("result = %+v", result)
 	}
 }
 

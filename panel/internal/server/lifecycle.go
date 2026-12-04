@@ -447,6 +447,13 @@ func (s *Service) FinalizeDecommissionWithMutations(ctx context.Context, id, ver
 	if version != desiredVersion || (decommissionStatus != DecommissionPending && decommissionStatus != DecommissionFailed) {
 		return false, nil, nil
 	}
+	var upgradeStatus string
+	if err := tx.QueryRowContext(ctx, `SELECT upgrade_status FROM agents WHERE server_id = ?`, id).Scan(&upgradeStatus); err != nil {
+		return false, nil, fmt.Errorf("read decommission Agent upgrade: %w", err)
+	}
+	if upgradeStatus == agentcontrol.AgentUpgradeUpgrading {
+		return false, nil, agentcontrol.ErrAgentUpgradeInProgress
+	}
 	now := s.now().UTC().Truncate(time.Second).Unix()
 	if status == agentcontrol.ConfigSyncFailed {
 		message = decommissionPublicError(message)
@@ -497,6 +504,8 @@ func decommissionPublicError(message string) string {
 		return "managed runtime purge failed"
 	case "Agent self-uninstall launch failed":
 		return "Agent self-uninstall launch failed"
+	case "probe Agent cannot verify cleanup of existing managed resources; use a standard Agent":
+		return "probe Agent cannot verify cleanup of existing managed resources; use a standard Agent"
 	default:
 		return "managed runtime purge failed"
 	}

@@ -48,17 +48,21 @@ func (s *Service) RecordConfigResult(ctx context.Context, agentID, serverID int6
 	defer tx.Rollback()
 
 	var desiredVersion, appliedVersion int64
+	var decommissionStatus, upgradeStatus string
 	err = tx.QueryRowContext(ctx,
-		`SELECT servers.desired_state_version, agents.applied_config_version
+		`SELECT servers.desired_state_version, agents.applied_config_version, servers.decommission_status, agents.upgrade_status
 		 FROM agents JOIN servers ON servers.id = agents.server_id
 		 WHERE agents.id = ? AND agents.server_id = ? AND servers.archived_at IS NULL`,
 		agentID, serverID,
-	).Scan(&desiredVersion, &appliedVersion)
+	).Scan(&desiredVersion, &appliedVersion, &decommissionStatus, &upgradeStatus)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrInvalidAgentToken
 	}
 	if err != nil {
 		return fmt.Errorf("read Agent config state: %w", err)
+	}
+	if decommissionStatus != "" && upgradeStatus == AgentUpgradeUpgrading {
+		return ErrAgentUpgradeInProgress
 	}
 	if result.Version > desiredVersion {
 		return ErrConfigVersionAhead

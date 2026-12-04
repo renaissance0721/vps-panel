@@ -25,14 +25,14 @@ func (s *Service) GetDesiredState(ctx context.Context, agentID, serverID int64) 
 	}
 	defer tx.Rollback()
 	var state DesiredState
-	var decommissionStatus string
+	var decommissionStatus, upgradeStatus string
 	err = tx.QueryRowContext(ctx,
-		`SELECT servers.desired_state_version, servers.decommission_status,
+		`SELECT servers.desired_state_version, servers.decommission_status, agents.upgrade_status,
 		        servers.block_china_inbound, servers.outbound_preference
 		 FROM agents JOIN servers ON servers.id = agents.server_id
 		 WHERE agents.id = ? AND agents.server_id = ? AND servers.archived_at IS NULL`,
 		agentID, serverID,
-	).Scan(&state.Version, &decommissionStatus, &state.BlockChinaInbound, &state.OutboundPreference)
+	).Scan(&state.Version, &decommissionStatus, &upgradeStatus, &state.BlockChinaInbound, &state.OutboundPreference)
 	if errors.Is(err, sql.ErrNoRows) {
 		return DesiredState{}, ErrInvalidAgentToken
 	}
@@ -40,6 +40,9 @@ func (s *Service) GetDesiredState(ctx context.Context, agentID, serverID int64) 
 		return DesiredState{}, fmt.Errorf("read desired state: %w", err)
 	}
 	if decommissionStatus != "" {
+		if upgradeStatus == AgentUpgradeUpgrading {
+			return DesiredState{}, ErrAgentUpgradeInProgress
+		}
 		state.Decommission = true
 		state.BlockChinaInbound = false
 		state.XrayPurge = true

@@ -120,7 +120,9 @@ Pending Hysteria2 migrations keep `purge` false for both their source and target
 
 For decommission, an Agent declaring `proxy.hysteria2.singbox` also receives a disabled `singbox` state with `purge=true` and an empty proxy list.
 
-Normal Server removal requires both capabilities and sets `decommission=true`, `block_china_inbound=false`, both runtime `enabled` flags to false, both `purge` flags to true, and empty `proxies` / `relays` lists. The official Agent cleans managed runtimes, firewall resources and managed ACME data, then prepares self-uninstallation. It reports the matching desired-state version through the existing config-result endpoint before activating self-uninstallation. Only a successful matching result archives the Server and revokes its Agent credentials; a failed result leaves the operation failed and the credentials available for retry. Force removal does not confirm remote cleanup.
+Normal Server removal requires both capabilities and sets `decommission=true`, `block_china_inbound=false`, both runtime `enabled` flags to false, both `purge` flags to true, and empty `proxies` / `relays` lists. The official standard Agent prepares self-uninstallation and checks managed nftables ownership before cleaning managed runtimes, firewall resources and managed ACME data. It reports the matching desired-state version through the existing config-result endpoint before activating self-uninstallation. Only a successful matching result archives the Server and revokes its Agent credentials; it does not confirm the self-uninstall helper has finished. A failed result leaves credentials available for retry. During an administrator-initiated recovery upgrade of a failed decommission, desired-state requests and concurrent decommission results return HTTP 409 until the upgrade finishes or fails. Force removal does not confirm remote cleanup.
+
+The official Probe Agent does not remove managed resources inherited from another variant. It refuses decommission when such resources exist or nftables state cannot be verified. The Lite Agent does not declare `self_decommission`.
 
 ## Network probes
 

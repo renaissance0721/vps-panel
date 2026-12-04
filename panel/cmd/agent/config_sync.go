@@ -24,6 +24,7 @@ var (
 	errUnsupportedManagedConfig = errors.New(unsupportedManagedConfigMessage)
 	errManagedRuntimePurge      = errors.New("managed runtime purge failed")
 	errAgentSelfUninstallLaunch = errors.New("Agent self-uninstall launch failed")
+	errProbeInheritedResources  = errors.New("probe Agent cannot verify cleanup of existing managed resources; use a standard Agent")
 )
 
 const (
@@ -314,6 +315,18 @@ func newConfigSynchronizer(value config, client *http.Client) *configSynchronize
 			state.Realm.Enabled || !state.Realm.Purge || len(state.Realm.Relays) != 0 {
 			return errUnsupportedManagedConfig
 		}
+		if err := chinaFirewall.cleanupChecked(ctx, true, true); err != nil {
+			return err
+		}
+		if err := hopping.purgeChecked(ctx, true); err != nil {
+			return err
+		}
+		firewalls := []*proxyFirewall{newProxyFirewall(), newRealmFirewall(), newSingboxFirewall()}
+		for _, firewall := range firewalls {
+			if err := firewall.purgeNFTChecked(ctx, true); err != nil {
+				return err
+			}
+		}
 		if err := hy2.purge(ctx); err != nil {
 			return err
 		}
@@ -323,11 +336,16 @@ func newConfigSynchronizer(value config, client *http.Client) *configSynchronize
 		if err := realm.purge(ctx); err != nil {
 			return err
 		}
-		if err := hopping.apply(ctx, nil); err != nil {
+		if err := hopping.purgeChecked(ctx, false); err != nil {
 			return err
 		}
 		if err := singbox.purge(ctx); err != nil {
 			return err
+		}
+		for _, firewall := range firewalls {
+			if err := firewall.purgeNFTChecked(ctx, false); err != nil {
+				return err
+			}
 		}
 		if err := chinaFirewall.purge(ctx); err != nil {
 			return err
@@ -390,8 +408,11 @@ func newProbeConfigSynchronizer(value config, client *http.Client) *configSynchr
 		applyState: func(_ context.Context, state desiredState) error {
 			return validateProbeDesiredState(state)
 		},
-		applyDecommission: func(_ context.Context, state desiredState) error {
-			return validateProbeDesiredState(state)
+		applyDecommission: func(ctx context.Context, state desiredState) error {
+			if err := validateProbeDesiredState(state); err != nil {
+				return err
+			}
+			return verifyProbeCleanup(ctx, "/", inspectOwnedNFTNative)
 		},
 	}
 }
@@ -597,11 +618,14 @@ func (s *configSynchronizer) sync(ctx context.Context) error {
 	var applyErr error
 	var prepared *preparedSelfUninstall
 	if state.Decommission {
-		applyErr = s.applyDecommission(applyContext, state)
-		if applyErr == nil {
-			prepared, applyErr = s.prepareSelfUninstall()
+		prepared, applyErr = s.prepareSelfUninstall()
+		if applyErr != nil {
+			applyErr = fmt.Errorf("%w: %v", errAgentSelfUninstallLaunch, applyErr)
+		} else {
+			applyErr = s.applyDecommission(applyContext, state)
 			if applyErr != nil {
-				applyErr = fmt.Errorf("%w: %v", errAgentSelfUninstallLaunch, applyErr)
+				prepared.cleanup()
+				prepared = nil
 			}
 		}
 	} else {
@@ -842,6 +866,7 @@ func desiredStateErrorMessage(err error) string {
 		errManagedChinaInboundFirewall,
 		errManagedRuntimePurge,
 		errAgentSelfUninstallLaunch,
+		errProbeInheritedResources,
 	} {
 		if err.Error() == publicError.Error() || errors.Is(err, publicError) {
 			return publicError.Error()

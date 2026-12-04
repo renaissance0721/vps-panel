@@ -111,3 +111,27 @@ func TestPrepareAgentSelfUninstallRejectsUnsupportedInitBeforeStaging(t *testing
 		t.Fatalf("prepare error = %v, want errUnsupportedInitSystem", err)
 	}
 }
+
+func TestSelfUninstallHelperStagedInSharedManagedDirectory(t *testing.T) {
+	if selfUninstallTempDir != agentManagedDir {
+		t.Fatalf("uninstall helper directory = %q, want Agent managed directory", selfUninstallTempDir)
+	}
+	dir := t.TempDir()
+	oldDir := selfUninstallTempDir
+	selfUninstallTempDir = dir
+	t.Cleanup(func() { selfUninstallTempDir = oldDir })
+	source := filepath.Join(t.TempDir(), "agent")
+	if err := os.WriteFile(source, []byte("agent binary"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	helper, err := stageSelfUninstallHelper(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(helper) != dir {
+		t.Fatalf("helper staged outside shared directory: %s", helper)
+	}
+	if data, err := os.ReadFile(helper); err != nil || string(data) != "agent binary" {
+		t.Fatalf("staged helper = %q, %v", data, err)
+	}
+}

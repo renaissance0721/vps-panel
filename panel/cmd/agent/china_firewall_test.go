@@ -679,11 +679,49 @@ func TestChinaFirewallJournalNamespaceAndReboot(t *testing.T) {
 func TestChinaFirewallNoNFTCannotConfirmLegacyCleanup(t *testing.T) {
 	manager, _ := newTestChinaInboundFirewall(t)
 	manager.lookPath = func(string) (string, error) { return "", errors.New("missing") }
+	manager.inspectNativeNFT = func(context.Context, string, string, string, bool) (bool, error) {
+		return false, errors.New("unavailable")
+	}
 	if err := manager.disable(t.Context()); err != nil || !manager.legacyUnverified {
 		t.Fatalf("disable = %v, unverified = %v", err, manager.legacyUnverified)
 	}
 	if err := manager.purge(t.Context()); err == nil {
 		t.Fatal("decommission must not treat missing nft as verified cleanup")
+	}
+}
+
+func TestChinaFirewallCleanupWithoutNFTUsesVerifiedNativeState(t *testing.T) {
+	for _, exists := range []bool{false, true} {
+		t.Run(strconv.FormatBool(exists), func(t *testing.T) {
+			manager, _ := newTestChinaInboundFirewall(t)
+			manager.lookPath = func(string) (string, error) { return "", errors.New("missing") }
+			if err := manager.writeJournal("active"); err != nil {
+				t.Fatal(err)
+			}
+			var calls []bool
+			manager.inspectNativeNFT = func(_ context.Context, table, chain, marker string, remove bool) (bool, error) {
+				if table != chinaFirewallTable || chain != "input" || marker != chinaFirewallOwnerMarker {
+					t.Fatalf("unexpected ownership check: %s %s %s", table, chain, marker)
+				}
+				calls = append(calls, remove)
+				return exists, nil
+			}
+			if err := manager.cleanupChecked(t.Context(), true, true); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(manager.journalPath()); err != nil {
+				t.Fatalf("preflight removed journal: %v", err)
+			}
+			if err := manager.purge(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(manager.journalPath()); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("journal remains: %v", err)
+			}
+			if !reflect.DeepEqual(calls, []bool{false, true}) {
+				t.Fatalf("native inspection calls = %v", calls)
+			}
+		})
 	}
 }
 

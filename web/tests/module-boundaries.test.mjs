@@ -397,6 +397,28 @@ test('Server 详情基本信息只读且归档状态不显示统一修改入口'
   assert.doesNotMatch(detail, /openBasicInfoModal/)
 })
 
+test('删除失败后仅管理员可使用 Agent 升级入口恢复', async () => {
+  const { model } = serverModel()
+  const record = serverRecord({ status: 'online', agent_can_self_upgrade: true, agent_version_status: 'upgrade_available', decommission_status: 'failed' })
+  model.servers.value = [record]
+  model.viewServer(record)
+  let html = await render('components/server/ServerDetail.vue', model)
+  let button = html.match(/<button\b([^>]*)>升级 Agent 到 v0\.20\.0<\/button>/)
+  assert.ok(button, '管理员看不到升级入口')
+  assert.doesNotMatch(button[1], /\bdisabled\b/)
+  record.decommission_status = 'pending'
+  model.viewServer(record)
+  html = await render('components/server/ServerDetail.vue', model)
+  button = html.match(/<button\b([^>]*)>升级 Agent 到 v0\.20\.0<\/button>/)
+  assert.ok(button)
+  assert.match(button[1], /\bdisabled\b/)
+  model.state.value.user.role = 'vip'
+  record.decommission_status = 'failed'
+  model.viewServer(record)
+  html = await render('components/server/ServerDetail.vue', model)
+  assert.doesNotMatch(html, />升级 Agent 到 v0\.20\.0<\/button>/)
+})
+
 test('批量升级入口仅管理员可见，开发版本入口禁用且不能启动', async t => {
   const { model } = serverModel()
   model.servers.value = [bulkUpgradeServer(7)]

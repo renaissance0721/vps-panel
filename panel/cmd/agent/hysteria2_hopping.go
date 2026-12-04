@@ -35,19 +35,64 @@ type hy2HoppingRule struct {
 }
 
 type hy2HoppingManager struct {
-	lookPath    func(string) (string, error)
-	runCommand  func(context.Context, string, ...string) ([]byte, error)
-	checkUDP    func([]hy2HoppingRule) error
-	checkLegacy func(context.Context, []hy2HoppingRule) error
-	journalPath string
+	lookPath         func(string) (string, error)
+	runCommand       func(context.Context, string, ...string) ([]byte, error)
+	checkUDP         func([]hy2HoppingRule) error
+	checkLegacy      func(context.Context, []hy2HoppingRule) error
+	journalPath      string
+	inspectNativeNFT func(context.Context, string, string, string, bool) (bool, error)
 }
 
 func newHY2HoppingManager() *hy2HoppingManager {
-	m := &hy2HoppingManager{lookPath: exec.LookPath, runCommand: runFirewallCommand, checkUDP: checkHY2HoppingUDPListeners, journalPath: "/var/lib/vps-panel/agent/hy2-hopping-owned"}
+	m := &hy2HoppingManager{lookPath: exec.LookPath, runCommand: runFirewallCommand, checkUDP: checkHY2HoppingUDPListeners, journalPath: "/var/lib/vps-panel/agent/hy2-hopping-owned", inspectNativeNFT: inspectOwnedNFTNative}
 	m.checkLegacy = func(ctx context.Context, rules []hy2HoppingRule) error {
 		return inspectLegacyNAT(ctx, rules, m.lookPath, m.runCommand, os.ReadFile)
 	}
 	return m
+}
+
+// Decommission must verify legacy tables even when no journal remains.
+func (m *hy2HoppingManager) purgeChecked(ctx context.Context, dryRun bool) error {
+	_, err := os.Stat(m.journalPath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errHoppingApply
+	}
+	command, err := m.lookPath("nft")
+	if err != nil {
+		if _, err := m.inspectNativeNFT(ctx, hy2HoppingTable, "prerouting", hy2HoppingMarker, !dryRun); err != nil {
+			return errHoppingUnsupported
+		}
+		if !dryRun {
+			if err := os.Remove(m.journalPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return errHoppingApply
+			}
+		}
+		return nil
+	}
+	output, err := m.runCommand(ctx, command, "list", "tables")
+	if err != nil || len(output) >= managedProxyFirewallOutputMax {
+		return errHoppingUnsupported
+	}
+	if nftTablesContain(string(output), "inet", hy2HoppingTable) {
+		output, err = m.runCommand(ctx, command, "list", "chain", "inet", hy2HoppingTable, "prerouting")
+		if err != nil || len(output) >= managedProxyFirewallOutputMax {
+			return errHoppingUnsupported
+		}
+		if !chinaNFTChainHasComment(string(output), hy2HoppingMarker) {
+			return errHoppingConflict
+		}
+	}
+	if dryRun {
+		return nil
+	}
+	if err := m.apply(ctx, nil); err != nil {
+		return err
+	}
+	output, err = m.runCommand(ctx, command, "list", "tables")
+	if err != nil || len(output) >= managedProxyFirewallOutputMax || nftTablesContain(string(output), "inet", hy2HoppingTable) {
+		return errHoppingApply
+	}
+	return nil
 }
 
 // The disposable table is created and deleted in one nft transaction, so a

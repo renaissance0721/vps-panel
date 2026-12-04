@@ -67,6 +67,7 @@ type chinaInboundFirewall struct {
 	networkNamespace    func() (string, error)
 	bootID              func() (string, error)
 	hasNetAdmin         func() (bool, error)
+	inspectNativeNFT    func(context.Context, string, string, string, bool) (bool, error)
 	legacyWarningLogged bool
 	legacyUnverified    bool
 }
@@ -84,7 +85,8 @@ func newChinaInboundFirewall() *chinaInboundFirewall {
 			data, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
 			return strings.TrimSpace(string(data)), err
 		},
-		hasNetAdmin: hasEffectiveNetAdmin,
+		hasNetAdmin:      hasEffectiveNetAdmin,
+		inspectNativeNFT: inspectOwnedNFTNative,
 	}
 	manager.download = func(ctx context.Context) ([]byte, error) {
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, chinaDelegatedURL, nil)
@@ -320,6 +322,11 @@ func (f *chinaInboundFirewall) disable(ctx context.Context) error {
 }
 
 func (f *chinaInboundFirewall) cleanup(ctx context.Context, strict bool) error {
+	return f.cleanupChecked(ctx, strict, false)
+}
+
+// A dry run verifies ownership and access before any managed runtime is removed.
+func (f *chinaInboundFirewall) cleanupChecked(ctx context.Context, strict, dryRun bool) error {
 	f.legacyUnverified = false
 	journal, err := f.readJournal()
 	if err != nil {
@@ -345,10 +352,19 @@ func (f *chinaInboundFirewall) cleanup(ctx context.Context, strict bool) error {
 	}
 	command, err := f.lookPath("nft")
 	if err != nil {
-		if journal != nil || strict {
-			return chinaInboundFirewallError("firewall cleanup could not be verified", errManagedChinaInboundRequiresNFT)
+		if journal == nil && !strict {
+			f.legacyUnverified = true
+			return nil
 		}
-		f.legacyUnverified = true
+		_, err := f.inspectNativeNFT(ctx, chinaFirewallTable, "input", chinaFirewallOwnerMarker, !dryRun)
+		if err != nil {
+			return chinaInboundFirewallError("firewall cleanup could not be verified", errChinaNFTInspect)
+		}
+		if journal != nil && !dryRun {
+			if err := os.Remove(f.journalPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
 		return nil
 	}
 	exists, err := f.inspectOwnedTable(ctx, command)
@@ -363,7 +379,7 @@ func (f *chinaInboundFirewall) cleanup(ctx context.Context, strict bool) error {
 		}
 		return err
 	}
-	if exists {
+	if exists && !dryRun {
 		if err := f.runBatch(ctx, command, []byte("delete table inet "+chinaFirewallTable+"\n")); err != nil {
 			return err
 		}
@@ -374,7 +390,7 @@ func (f *chinaInboundFirewall) cleanup(ctx context.Context, strict bool) error {
 			return chinaInboundFirewallError("managed firewall table remains after cleanup", nil)
 		}
 	}
-	if journal != nil {
+	if journal != nil && !dryRun {
 		if err := os.Remove(f.journalPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -391,12 +407,18 @@ func (f *chinaInboundFirewall) inspectOwnedTable(ctx context.Context, command st
 	if err != nil {
 		return false, chinaNFTCommandError("list nftables tables", output, err)
 	}
+	if len(output) >= managedProxyFirewallOutputMax {
+		return false, chinaInboundFirewallError("nftables tables output is incomplete", errChinaNFTInspect)
+	}
 	if !nftTablesContain(string(output), "inet", chinaFirewallTable) {
 		return false, nil
 	}
 	output, err = f.runCommand(ctx, command, "list", "chain", "inet", chinaFirewallTable, "input")
 	if err != nil {
 		return false, chinaNFTCommandError("inspect managed nftables table", output, err)
+	}
+	if len(output) >= managedProxyFirewallOutputMax {
+		return false, chinaInboundFirewallError("nftables chain output is incomplete", errChinaNFTInspect)
 	}
 	if !chinaNFTChainOwned(string(output)) {
 		return false, chinaInboundFirewallError("refuse unmanaged nftables table", nil)
@@ -405,9 +427,13 @@ func (f *chinaInboundFirewall) inspectOwnedTable(ctx context.Context, command st
 }
 
 func chinaNFTChainOwned(chain string) bool {
+	return chinaNFTChainHasComment(chain, chinaFirewallOwnerMarker)
+}
+
+func chinaNFTChainHasComment(chain, marker string) bool {
 	for _, line := range strings.Split(chain, "\n") {
 		fields := strings.Fields(strings.ReplaceAll(line, `"`, ""))
-		if comment, ok := fieldAfter(fields, "comment"); ok && comment == chinaFirewallOwnerMarker {
+		if comment, ok := fieldAfter(fields, "comment"); ok && comment == marker {
 			return true
 		}
 	}

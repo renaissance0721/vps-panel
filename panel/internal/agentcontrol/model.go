@@ -43,6 +43,8 @@ var (
 	ErrAgentAlreadyCurrent         = errors.New("Agent already runs the requested release")
 	ErrUnknownAgentVersion         = errors.New("Agent version is not a formal release")
 	ErrAgentUpgradeUnsupported     = errors.New("Agent does not support official self-upgrade")
+	ErrDecommissionUpgradeBlocked  = errors.New("Agent upgrade is not available during this decommission state")
+	ErrAgentUpgradeInProgress      = errors.New("Agent upgrade in progress")
 
 	ErrServerNotFound = errors.New("server not found")
 )

@@ -311,7 +311,7 @@ function diagnosticCheckMeta(check: DiagnosticCheck) {
                       type="primary"
                       secondary
                       :loading="submitting || selectedServer.agent_upgrade_status === 'upgrading'"
-                      :disabled="!panelReleaseVersion || selectedServer.status !== 'online' || selectedServer.agent_upgrade_status === 'upgrading' || !!selectedServer.decommission_status"
+                      :disabled="!panelReleaseVersion || selectedServer.status !== 'online' || selectedServer.agent_upgrade_status === 'upgrading' || (!!selectedServer.decommission_status && selectedServer.decommission_status !== 'failed')"
                       @click="upgradeAgent(selectedServer)"
                     >
                       {{ panelReleaseVersion ? `升级 Agent 到 ${panelReleaseVersion}` : '开发版本不可升级' }}

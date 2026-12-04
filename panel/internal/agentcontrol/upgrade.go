@@ -22,17 +22,20 @@ func (s *Service) PrepareAgentUpgrade(ctx context.Context, serverID int64, targe
 		return AgentUpgrade{}, fmt.Errorf("begin Agent upgrade: %w", err)
 	}
 	defer tx.Rollback()
-	var status string
+	var status, decommissionStatus string
 	var archivedAt sql.NullInt64
 	if err := tx.QueryRowContext(ctx,
-		`SELECT status, archived_at FROM servers WHERE id = ?`, serverID,
-	).Scan(&status, &archivedAt); errors.Is(err, sql.ErrNoRows) {
+		`SELECT status, archived_at, decommission_status FROM servers WHERE id = ?`, serverID,
+	).Scan(&status, &archivedAt, &decommissionStatus); errors.Is(err, sql.ErrNoRows) {
 		return AgentUpgrade{}, ErrServerNotFound
 	} else if err != nil {
 		return AgentUpgrade{}, fmt.Errorf("read Agent upgrade server: %w", err)
 	}
 	if archivedAt.Valid || status != statusOnline {
 		return AgentUpgrade{}, ErrAgentOffline
+	}
+	if decommissionStatus != "" && decommissionStatus != "failed" {
+		return AgentUpgrade{}, ErrDecommissionUpgradeBlocked
 	}
 	var agentID int64
 	var implementation, currentVersion, capabilitiesJSON string

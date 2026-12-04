@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -87,6 +88,18 @@ func TestAgentUpgradeRequiresAdminOnlineFormalVersionAndUsesTypedMessage(t *test
 		t.Fatalf("connect Agent = %v, response = %+v", err, response)
 	}
 	waitForServerStatus(t, service, created.ID, serverstore.StatusOnline)
+	if _, err := db.Exec(`UPDATE servers SET decommission_status = 'pending' WHERE id = ?`, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	if response := performRequest(t, handler, http.MethodPost, path, nil, adminCookie); response.Code != http.StatusConflict {
+		t.Fatalf("pending decommission upgrade = %d, %s", response.Code, response.Body.String())
+	}
+	if _, err := db.Exec(`UPDATE servers SET decommission_status = 'failed' WHERE id = ?`, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	if response := performRequest(t, handler, http.MethodPost, path, nil, vipCookie); response.Code != http.StatusForbidden {
+		t.Fatalf("VIP recovery upgrade = %d", response.Code)
+	}
 	upgrade := performRequest(t, handler, http.MethodPost, path, nil, adminCookie)
 	if upgrade.Code != http.StatusAccepted {
 		t.Fatalf("start upgrade = %d, %s", upgrade.Code, upgrade.Body.String())
@@ -106,6 +119,19 @@ func TestAgentUpgradeRequiresAdminOnlineFormalVersionAndUsesTypedMessage(t *test
 	if agentID != registered.ID || serverID != created.ID || tokenHash != token.Hash(registered.Token) ||
 		target != "v0.12.0" || status != agentcontrol.AgentUpgradeUpgrading {
 		t.Fatalf("upgrade state = id %d server %d token %q target %q status %q", agentID, serverID, tokenHash, target, status)
+	}
+	if _, err := agentcontrol.NewService(db, time.Now).GetDesiredState(t.Context(), registered.ID, created.ID); !errors.Is(err, agentcontrol.ErrAgentUpgradeInProgress) {
+		t.Fatalf("decommission fetched during upgrade: %v", err)
+	}
+	currentBefore, err := service.Get(t.Context(), created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := agentcontrol.NewService(db, time.Now).RecordConfigResult(t.Context(), registered.ID, created.ID, agentcontrol.ConfigResult{Version: currentBefore.DesiredStateVersion, Status: agentcontrol.ConfigSyncSuccess}); !errors.Is(err, agentcontrol.ErrAgentUpgradeInProgress) {
+		t.Fatalf("configuration result accepted during upgrade: %v", err)
+	}
+	if _, _, err := service.FinalizeDecommissionWithMutations(t.Context(), created.ID, currentBefore.DesiredStateVersion, agentcontrol.ConfigSyncSuccess, ""); !errors.Is(err, agentcontrol.ErrAgentUpgradeInProgress) {
+		t.Fatalf("decommission finalized during upgrade: %v", err)
 	}
 	if err := connection.Close(websocket.StatusNormalClosure, "upgrade test reconnect"); err != nil {
 		t.Fatal(err)
